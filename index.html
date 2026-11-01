@@ -11,7 +11,7 @@
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261030-enhance1"></script>
+  <script type="module" src="js/app.mjs?v=20261101-copy1"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -117,6 +117,7 @@
           <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.flac,.aac,.mp4" hidden>
           <span id="fileName"></span>
           <div class="transcript-actions">
+            <button id="copyTranscript" type="button" title="Copy the entire transcript to the clipboard">Copy</button>
             <button id="vadProcess" type="button" disabled>VAD processing</button>
             <button id="transcribe" class="primary" type="button" disabled>Transcribe</button>
             <button id="exportDrive" type="button" disabled>EX.Drive</button>
@@ -125,6 +126,7 @@
           </div>
         </div>
         <textarea id="transcript" aria-label="Transcript" spellcheck="false"></textarea>
+        <div id="copyStatus" class="small-status" role="status" aria-live="polite"></div>
         <div id="message" role="status" aria-live="polite"></div>
         <div id="audioDownloadStatus" role="status" aria-live="polite"></div>
         <div id="vadStatus" role="status" aria-live="polite"></div>
@@ -296,5 +298,6 @@
   </dialog>
 </body>
 </html>
+
 
 

@@ -16,6 +16,7 @@ import { cancelFlacTasks } from './flac-tasks.mjs?v=20261017-flac2';
 import { PrivacyView } from './privacy-view.mjs?v=20261014-demo1';
 import { TranscriptDrive } from './transcript-drive.mjs?v=20261018-folders1';
 import { AppGuide } from './app-guide.mjs?v=20261015-guide1';
+import { copyText } from './clipboard.mjs?v=20261101-copy1';
 
 // MSAL's parent window consumes its popup response. Do not start a second
 // recorder, alter the URL, or consume the authorization code in this popup.
@@ -37,6 +38,20 @@ function bootstrap() {
   $('speakers').checked = true;
   $('audioEnhancement').checked = true;
   const message = (text = '', error = false) => { $('message').textContent = text; $('message').classList.toggle('error', error); };
+  $('copyTranscript').addEventListener('click', async () => {
+    const text = $('transcript').value;
+    if (!text) { $('copyStatus').textContent = 'The transcript is empty.'; return; }
+    const button = $('copyTranscript');
+    button.disabled = true;
+    $('copyStatus').textContent = '';
+    try {
+      // Start the clipboard write directly on the tap, as required on iPhone.
+      await copyText(text);
+      $('copyStatus').textContent = 'Transcript copied.';
+    } catch {
+      $('copyStatus').textContent = 'Copy was blocked by the browser. Select the transcript and use Copy from the selection menu.';
+    } finally { button.disabled = false; }
+  });
   try {
     apiKey = sessionStorage.getItem(KEY) || '';
     const stored = JSON.parse(sessionStorage.getItem(HISTORY) || '[]');
@@ -506,5 +521,6 @@ function bootstrap() {
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   updateRecorder(); updateKey(); updateDrive(); renderHistory();
 }
+
 
 
