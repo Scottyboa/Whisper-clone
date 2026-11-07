@@ -1,7 +1,7 @@
-# Last sound detected in Devices
+# Last speech detected in Devices
 
-Each updated recording tab measures incoming sound before VAD and publishes only
-its most recent sound timestamp in its existing Devices heartbeat. The heartbeat
+Each updated recording tab listens for Silero VAD speech-start events and publishes
+only its most recent speech-start timestamp in its existing Devices heartbeat. The heartbeat
 still overwrites the same session file about every five seconds, subject to Drive
 latency. After 30 seconds without an update, Devices marks the tab **Updates
 delayed** and labels its status as last reported. It remains listed and selectable
@@ -12,24 +12,28 @@ listing or failed read preserves the last-known row until its heartbeat expires;
 cached observations never extend that time. Rows are updated in place to preserve
 selection and clicks. Commands to delayed tabs still require acknowledgement and
 expire after 60 seconds. This feature creates no additional Drive files and
-stores no audio samples or sound-level history.
+stores no audio samples or activity history.
 
 Devices shows the timestamp in the viewing computer's local time, with seconds
-and elapsed age. A date is included for a previous day. A new recording (including
-the automatic restart after Stop and transcribe) resets the value to **No sound
+and elapsed age. **Speech detected within 30s** appears for 30 seconds after a
+speech-start event, then changes to **No speech start in past 30s** while keeping
+the last timestamp. The viewing tab updates the age every second while Devices
+is open, even when the recording tab's heartbeat is delayed. A date is included
+for a previous day. A new recording (including
+the automatic restart after Stop and transcribe) resets the value to **No speech
 detected yet**. Pause/resume preserves it. Finishing or aborting keeps the last
-value until the next recording. Silence or a lost input stream does not advance
-the timestamp. Existing recording, transcription and export behavior is unchanged.
+value until the next recording. Silence, input volume and ongoing speech frames
+do not advance the timestamp. A continuous speech segment keeps its original
+start time until Silero reports a new speech-start event.
 
-The detector uses a fixed RMS threshold of 0.001 (-60 dBFS), evaluated on incoming
-frames before the VAD inference queue. Quiet background noise can exceed this
-threshold; very faint sound can fall below it. The indication is not a speech
-detector, a microphone-health diagnosis, or proof that both wireless transmitters
-are working. It does not stop or restart recording automatically.
+The event uses the recording's existing Silero model and thresholds. Speech-start
+timestamps use captured frame times so delayed inference cannot make old speech
+appear recent. Paused, discarded and superseded captures cannot update the value.
 
-An optional `inputActivityVersion: 1` and `lastSoundAt` (Unix milliseconds or
-`null`) extend the existing session schema. Older tabs, unknown versions and
-invalid timestamps show **Sound activity unavailable**. Save any active recording
+An optional `inputActivityVersion: 2` and `lastSpeechAt` (Unix milliseconds or
+`null`) extend the existing session schema. Version 1 raw-volume reports, older
+tabs, unknown versions and invalid timestamps show **Speech activity unavailable**.
+Devices commands continue to work across versions. Save any active recording
 before refreshing that tab to load the update. Both recording and viewing tabs
 need the update to use the feature. The main recording UI is unchanged.
 

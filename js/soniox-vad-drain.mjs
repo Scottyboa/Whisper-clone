@@ -10,6 +10,10 @@ export async function createDrainableSonioxVAD(factory, options) {
   for (const name of ['onSpeechStart', 'onSpeechEnd', 'onVADMisfire', 'onFrameProcessed']) {
     guarded[name] = (...args) => { if (!disposed) return options[name]?.(...args); };
   }
+  // Date speech starts by capture time so delayed inference cannot imply recent speech.
+  guarded.onSpeechStart = () => {
+    if (!disposed) return options.onSpeechStart?.(frameEpoch);
+  };
   guarded.onFrameProcessed = (probs, frame) => {
     if (disposed) return;
     timing.add(frame.length, frameEpoch);

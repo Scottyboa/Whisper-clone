@@ -104,18 +104,18 @@ test('direct WAV download and Abort stay independent of pending automatic transc
   assert.equal(h.downloads.length,1);assert.equal(h.recorder.state,'idle');assert.equal(h.uploads.length,1);
 });
 
-test('Devices receives the input sound clock and automatic recording restart resets it',async()=>{
+test('Devices receives the Silero speech-start clock and automatic recording restart resets it',async()=>{
   const h=harness();await h.devices.execute('start');
-  assert.equal(h.devices.getStatus().inputActivityVersion,1);assert.equal(h.devices.getStatus().lastSoundAt,null);
-  h.advance(10000);h.captures[0].onInputFrame(new Float32Array(1536).fill(0.1));
-  const heard=h.devices.getStatus().lastSoundAt;assert.equal(heard,h.recorder.now());
+  assert.equal(h.devices.getStatus().inputActivityVersion,2);assert.equal(h.devices.getStatus().lastSpeechAt,null);
+  h.advance(10000);h.captures[0].onSpeechStart();
+  const heard=h.devices.getStatus().lastSpeechAt;assert.equal(heard,h.recorder.now());
   await h.devices.execute('pause');h.advance(60000);await h.devices.execute('resume');
-  assert.equal(h.devices.getStatus().lastSoundAt,heard);
+  assert.equal(h.devices.getStatus().lastSpeechAt,heard);
   await h.devices.execute('stop-and-transcribe');await tick();
-  assert.equal(h.devices.getStatus().state,'recording');assert.equal(h.devices.getStatus().lastSoundAt,null);
+  assert.equal(h.devices.getStatus().state,'recording');assert.equal(h.devices.getStatus().lastSpeechAt,null);
   assert.equal(h.transcriptions.length,1);assert.equal(h.uploads.length,1);
-  h.captures.at(-1).onInputFrame(new Float32Array(1536).fill(0.1));
-  assert.equal(h.devices.getStatus().lastSoundAt,h.recorder.now());
+  h.captures.at(-1).onSpeechStart();
+  assert.equal(h.devices.getStatus().lastSpeechAt,h.recorder.now());
 });
 
 test('a fully silent timed recording downloads nothing, skips Soniox and still restarts',async()=>{
@@ -236,7 +236,8 @@ test('filename contains both dates across midnight and the retained audio durati
 });
 
 test('real Soniox request enables diarization, renders speakers and deletes provider resources', async () => {
-  const original=globalThis.fetch, calls=[];
+  const original=globalThis.fetch, originalTimeout=AbortSignal.timeout, calls=[], timeouts=[];
+  AbortSignal.timeout=ms=>{timeouts.push(ms);return originalTimeout(ms);};
   globalThis.fetch=async(url,options={})=>{
     calls.push({url,options});
     const path=new URL(url).pathname;
@@ -249,7 +250,9 @@ test('real Soniox request enables diarization, renders speakers and deletes prov
     assert.equal(result,'Speaker 1: Hello\n\nSpeaker 2: Hi');
     assert.equal(JSON.parse(calls.find(c=>c.url.endsWith('/transcriptions')&&c.options.method==='POST').options.body).enable_speaker_diarization,true);
     assert.equal(calls.filter(c=>c.options.method==='DELETE').length,2);
-  } finally {globalThis.fetch=original;}
+    assert.equal(timeouts.length,calls.length);
+    assert.ok(timeouts.every(ms=>ms===300000),'every Soniox request, including upload, allows five minutes');
+  } finally {globalThis.fetch=original;AbortSignal.timeout=originalTimeout;}
 });
 
 test('real mailbox polling processes later commands during transcription and deduplicates the stop email', async () => {

@@ -31,7 +31,7 @@ export async function transcribeFile(file, apiKey, speakers, onStatus = () => {}
   let fileId, transcriptionId;
   const request = async (path, options = {}) => {
     const response = await fetch(`${CONFIG.sonioxBase}/${path}`, {
-      ...options, cache: 'no-store', signal: AbortSignal.timeout(120000),
+      ...options, cache: 'no-store', signal: AbortSignal.timeout(300000),
       headers: { Authorization: `Bearer ${apiKey}`, ...options.headers },
     });
     if (!response.ok) {

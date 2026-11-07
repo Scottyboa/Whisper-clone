@@ -1,4 +1,4 @@
-import { inputActivityInfo } from './input-activity.mjs?v=20261021-sound1';
+import { inputActivityInfo } from './input-activity.mjs?v=20261107-speech1';
 const FOLDER = 'DeviceControl';
 const itemPath = id => `/me/drive/items/${encodeURIComponent(id)}`;
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -247,8 +247,8 @@ export class DeviceControl {
         const value = await this.read(token,item);
         if (value?.schema === SCHEMA && value.type === 'session' && value.sessionId === match[1] &&
             Number.isFinite(value.at) && value.at <= this.now()+5000 && this.now()-value.at<PRESENCE_TTL && STATES.has(value.state)) {
-          // Unknown/malformed activity data is unavailable, never "no sound".
-          const {inputActivityVersion,lastSoundAt,...session}=value;
+          // Older sound reports and malformed speech reports have no speech activity.
+          const {inputActivityVersion,lastSoundAt,lastSpeechAt,...session}=value;
           rows.push({...session,...inputActivityInfo(value,value.at),name:cleanName(value.name),local:false});
         }
       } catch (error) { if (error.retryMs) throw error; }
