@@ -80,6 +80,20 @@ test('delayed tabs remain selectable for two minutes and expired tabs lose their
   }finally{h.restore();}
 });
 
+test('Devices renders the current VAD audio duration as a separate column',()=>{
+  const h=setup();try{
+    const [work,home]=h.devices.rows;
+    const amount=index=>h.$('deviceRows').children[index].children[3].textContent;
+    const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+    assert.match(html,/<th>Last speech detected<\/th><th>VAD audio kept<\/th><th>Last seen<\/th>/);
+    assert.equal(amount(1),'Unavailable');
+    work.vadAudioMs=null;home.vadAudioMs=0;h.panel.render();
+    assert.equal(amount(0),'—');assert.equal(amount(1),'0m 0s');
+    home.vadAudioMs=1458000;h.panel.render();
+    assert.equal(amount(1),'24m 18s');
+  }finally{h.restore();}
+});
+
 test('timer and status renders preserve row buttons, focus and selection across delayed updates',async()=>{
   const h=setup();try{
     const home=h.devices.rows[1],seen=home.at,tr=h.$('deviceRows').children[1],button=tr.children[0].children[0];

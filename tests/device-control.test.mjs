@@ -149,6 +149,33 @@ test('heartbeats overwrite one file per session and automatically refresh other 
   assert.equal(file.version,13);assert.equal(a.device.active,true);assert.equal(b.device.active,true);
 });
 
+test('VAD duration travels in device status and distinguishes zero, idle and older senders',async()=>{
+  const n=network(),viewer=n.make('Office'),sender=n.make('Home');
+  await viewer.device.connect();await sender.device.connect();
+  const name=`session-${sender.device.id}.json`;
+  const remote=()=>viewer.device.rows.find(row=>row.sessionId===sender.device.id);
+  await viewer.device.refresh();
+  assert.equal(remote().vadAudioMs,undefined);
+
+  for(const [state,vadAudioMs] of [['recording',0],['recording',1458000],['paused',1458000],
+    ['recording',1458000],['idle',null],['recording',0]]){
+    Object.assign(sender.state,{state,vadAudioMs});
+    n.advance(5000);await sender.device.runCycle();await viewer.device.refresh();
+    assert.equal(remote().state,state);
+    assert.equal(remote().vadAudioMs,vadAudioMs);
+    const stored=[...n.files.values()].find(file=>file.name===name);
+    assert.equal(JSON.parse(stored.text).vadAudioMs,vadAudioMs);
+    assert.equal(n.files.size,2);
+  }
+
+  const stored=JSON.parse([...n.files.values()].find(file=>file.name===name).text);
+  for(const invalid of [-1,'1458000',1.5]){
+    n.write(name,{...stored,vadAudioMs:invalid});await viewer.device.refresh();
+    assert.equal(remote().state,'recording');
+    assert.equal(remote().vadAudioMs,undefined);
+  }
+});
+
 test('presence survives delays for two minutes; cleanup waits five minutes and a returning tab can publish again',async()=>{
   const n=network(),a=n.make('Work'),b=n.make('Home');
   await a.device.connect();await b.device.connect();await a.device.refresh();

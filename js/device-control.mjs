@@ -19,6 +19,7 @@ const sameChild = (item, parent, name) => item?.id && item.parentReference?.id =
   (name == null || item.name === name);
 const isFile = item => !!item.file && !item.folder;
 const cleanName = value => String(value || '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 60) || 'This computer';
+const normalizeVadAudioMs = value => value === null || (Number.isSafeInteger(value) && value >= 0) ? value : undefined;
 
 export class DeviceControl {
   constructor({ drive, execute, getStatus, onChange = () => {}, now = Date.now,
@@ -82,7 +83,8 @@ export class DeviceControl {
     return { schema:SCHEMA, type:'session', sessionId:this.id, name:this.name, at,
       state:STATES.has(raw.state) ? raw.state : 'error', transcribing:!!raw.transcribing,
       uploading:!!raw.uploading, audioReady:!!raw.audioReady,
-      startedAt:Number.isFinite(raw.startedAt) ? raw.startedAt : null, ...inputActivityInfo(raw, at) };
+      startedAt:Number.isFinite(raw.startedAt) ? raw.startedAt : null, ...inputActivityInfo(raw, at),
+      vadAudioMs:normalizeVadAudioMs(raw.vadAudioMs) };
   }
   async publishPresence(token, generation, force = false) {
     if (!this.fresh(generation)) return;
@@ -248,8 +250,9 @@ export class DeviceControl {
         if (value?.schema === SCHEMA && value.type === 'session' && value.sessionId === match[1] &&
             Number.isFinite(value.at) && value.at <= this.now()+5000 && this.now()-value.at<PRESENCE_TTL && STATES.has(value.state)) {
           // Older sound reports and malformed speech reports have no speech activity.
-          const {inputActivityVersion,lastSoundAt,lastSpeechAt,...session}=value;
-          rows.push({...session,...inputActivityInfo(value,value.at),name:cleanName(value.name),local:false});
+          const {inputActivityVersion,lastSoundAt,lastSpeechAt,vadAudioMs,...session}=value;
+          rows.push({...session,...inputActivityInfo(value,value.at),vadAudioMs:normalizeVadAudioMs(vadAudioMs),
+            name:cleanName(value.name),local:false});
         }
       } catch (error) { if (error.retryMs) throw error; }
     }

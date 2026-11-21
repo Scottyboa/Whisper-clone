@@ -1,8 +1,14 @@
-import { RECENT_MS, PRESENCE_TTL } from './device-control.mjs?v=20261107-speech1';
+import { RECENT_MS, PRESENCE_TTL } from './device-control.mjs?v=20261121-vad-duration';
 import { inputActivityLabel } from './input-activity.mjs?v=20261107-speech1';
+import { duration } from './audio.mjs?v=20261015-clock1';
 const labels = {start:'Start',pause:'Pause',resume:'Resume',stop:'Stop','stop-and-transcribe':'Stop and transcribe',abort:'Abort'};
 const stateLabels = {idle:'Ready',starting:'Starting…',recording:'Recording',pausing:'Pausing…',paused:'Paused',resuming:'Resuming…',stopping:'Finishing…',aborting:'Discarding…',error:'Audio error'};
 const setText = (element, value) => { if (element.textContent !== value) element.textContent = value; };
+function vadAudioLabel(milliseconds) {
+  if (milliseconds === undefined) return 'Unavailable';
+  if (milliseconds === null) return '—';
+  return duration(milliseconds);
+}
 export function createAbortPrompt({dialog, text, yes, no}) {
   let resolve = null;
   const finish = value => { const done=resolve;resolve=null;dialog.close();done?.(value); };
@@ -62,18 +68,20 @@ export class DevicesPanel {
       let view=this.rowViews.get(row.sessionId);
       if(!view){
         const tr=document.createElement('tr'),name=document.createElement('td'),button=document.createElement('button');
-        const status=document.createElement('td'),speech=document.createElement('td'),seen=document.createElement('td');
+        const status=document.createElement('td'),speech=document.createElement('td');
+        const vadAudio=document.createElement('td'),seen=document.createElement('td');
         button.type='button';button.className='device-select';
         button.addEventListener('click',()=>{this.selected=row.sessionId;this.render();});
-        name.append(button);tr.append(name,status,speech,seen);$('deviceRows').append(tr);
-        view={tr,button,status,speech,seen};this.rowViews.set(row.sessionId,view);
+        name.append(button);tr.append(name,status,speech,vadAudio,seen);$('deviceRows').append(tr);
+        view={tr,button,status,speech,vadAudio,seen};this.rowViews.set(row.sessionId,view);
       }
-      const {tr,button,status,speech,seen}=view,age=Math.max(0,now-row.at);
+      const {tr,button,status,speech,vadAudio,seen}=view,age=Math.max(0,now-row.at);
       setText(button,`${row.name}${row.local?' — this tab':''} · ${row.sessionId.slice(0,8)}`);
       button.setAttribute('aria-pressed',String(row.sessionId===this.selected));
       const reported=`${stateLabels[row.state]||row.state}${row.transcribing?' · Transcribing':''}${row.uploading?' · Drive busy':''}${!row.audioReady?' · Enable audio locally':''}`;
       setText(status,`${age>=RECENT_MS?'Updates delayed · Last reported: ':''}${reported}`);
       setText(speech,inputActivityLabel(row,now));setText(seen,`${Math.floor(age/1000)}s ago`);
+      setText(vadAudio,vadAudioLabel(row.vadAudioMs));
       tr.classList.toggle('selected',row.sessionId===this.selected);
     }
     $('devicesEmpty').hidden=rows.length>0;
