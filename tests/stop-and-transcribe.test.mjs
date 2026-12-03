@@ -9,6 +9,7 @@ import * as audio from '../js/audio.mjs';
 import { createDriveImportPrompt } from '../js/drive-import-prompt.mjs';
 import { AppGuide } from '../js/app-guide.mjs';
 import { createSecondaryPrompt } from '../js/secondary-prompt.mjs';
+import { wavFormat } from '../js/file-audio.mjs';
 import { vadDownloadFile } from '../js/vad-download.mjs';
 import { mergeSecondaryRecordings as realMerge } from '../js/secondary-recordings.mjs';
 import { sortSecondaryFiles, secondaryNames } from '../js/secondary-sections.mjs';
@@ -60,7 +61,7 @@ function harness({ key = 'soniox-key', speech = true, timed = false, transcribe,
     enhanceAudioFile:async(...args)=>{enhancements.push(args);return (enhance || realEnhance)(...args);},
     ...audio, download: (blob,name) => { downloads.push({blob,name}); if(downloadError)throw new Error('download blocked'); }, Recorder, MailControl: Mail, TranscriptDrive: Drive,
     prepareManualAudio: prepareVAD || (async source => ({file:new File([audio.wavBlob([new Int16Array(16000)])],source.name.replace(/\.[^.]*$/,'')+'.wav',{type:'audio/wav'}),timing:null})),
-    vadDownloadFile, sortSecondaryFiles, secondaryNames, mergeSecondaryRecordings: secondaryMerge || ((files,status)=>realMerge(files,status,()=>({prepare:async file=>({file,timing:null}),close(){}}))), cancelFlacTasks(){}, cancelManualVAD(){},
+    vadDownloadFile, wavFormat, sortSecondaryFiles, secondaryNames, mergeSecondaryRecordings: secondaryMerge || ((files,status)=>realMerge(files,status,()=>({prepare:async file=>({file,timing:null}),close(){}}))), cancelFlacTasks(){}, cancelManualVAD(){},
     PrivacyView: class {}, AppGuide, File, createDriveImportPrompt, createSecondaryPrompt, DeviceControl:Devices, DevicesPanel:class{dispose(){}},createAbortPrompt:()=>async()=>abortConfirmed,
     transcribeFile: async (...args) => { transcriptions.push(args); return transcribe ? transcribe(...args) : 'Speaker 1: Hello\n\nSpeaker 2: Hi'; },
     sessionStorage: {getItem: name => name.endsWith('soniox-key') ? key : null, setItem() {}, removeItem() {}},
@@ -530,8 +531,9 @@ test('VAD-only silence downloads nothing and leaves the controls available',asyn
 });
 
 
-function selectSecondary(h, {download=true, accept=true, exportFolders=null, downloadOnly=false} = {}) {
+async function selectSecondary(h, {download=true, accept=true, exportFolders=null, downloadOnly=false, crop} = {}) {
   const pending=h.el('secondaryFiles').listeners.get('change')();
+  if (!h.el('secondaryDialog').open) await tick();
   if(h.el('secondaryDialog').open){
     if(!accept)h.el('secondaryCancel').listeners.get('click')();
     else {
@@ -543,12 +545,36 @@ function selectSecondary(h, {download=true, accept=true, exportFolders=null, dow
         }
       }
       if(downloadOnly){h.el('secondaryDownloadOnly').checked=true;h.el('secondaryDownloadOnly').listeners.get('change')();}
+      if(crop){
+        assert.equal(h.el('secondaryCropOptions').hidden,false);
+        h.el('secondaryCropStart').value=crop.start;
+        h.el('secondaryCropEnd').value=crop.end;
+        h.el('secondaryCropEnd').listeners.get('input')();
+      }
       h.el('secondaryApply').listeners.get('click')();
     }
   }
   return pending;
 }
 const secondarySources = () => ['R-00058_2610251719_SVOS.WAV','R-00040_2610251509_SVOS.WAV'].map(name=>new File([audio.wavBlob([new Int16Array(16000).fill(1200)])],name,{type:'audio/wav'}));
+test('Secondary rec passes the single-WAV crop through all three output choices',async()=>{
+  for(const options of [{download:false,exportFolders:['temp']},{download:true},{downloadOnly:true}]){
+    const crops=[];
+    const h=harness({secondaryMerge:(files,status,_createSession,crop)=>{
+      crops.push(crop);
+      return realMerge(files,status,()=>({prepare:async file=>({file}),close(){}}),crop);
+    }});
+    h.el('secondaryFiles').files=[new File([audio.wavBlob([new Int16Array(48000).fill(1200)])],
+      'R-00001_2610290800_REC.WAV',{type:'audio/wav'})];
+    await selectSecondary(h,{...options,crop:{start:'00:01',end:'00:02'}});
+    await finishSecondary(h);
+    assert.deepEqual(crops,[{startFrame:16000,endFrame:32000,sampleRate:16000}]);
+    assert.equal(h.transcriptions.length,options.downloadOnly ? 0 : 1);
+    assert.equal(h.downloads.length,options.download===false ? 0 : 1);
+    assert.equal(h.uploads.length,options.exportFolders ? 1 : 0);
+  }
+});
+
 test('Secondary rec confirms, downloads one correctly named WAV and transcribes with forced speakers in the common queue',async()=>{
   const h=harness();await h.mail.onCommand('start');h.el('speakers').checked=false;
   h.el('secondaryFiles').files=secondarySources();await selectSecondary(h);

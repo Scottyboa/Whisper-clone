@@ -1,6 +1,6 @@
 import { VAD_RULES } from './audio.mjs?v=20261015-clock1';
-import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261023-upload1';
-import { trimDecodedAudio } from './file-vad.mjs?v=20261203-secondary4';
+import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261203-wav-crop';
+import { trimDecodedAudio } from './file-vad.mjs?v=20261203-wav-crop';
 
 let nativeResolve, nativeReject, modelPromise;
 async function getModel() {
@@ -30,6 +30,7 @@ self.onmessage = async ({ data }) => {
       nativeResolve = resolve; nativeReject = reject; self.postMessage({ decodeNative: true });
     });
     const chunks = decodeFileChunks(data.prepared.file, {
+      wavCrop: data.prepared.wavCrop,
       flacDecoder: async () => {
         const { FLACDecoder } = await import('../vendor/flac/flac-decoder.min.mjs');
         const decoder = new FLACDecoder(); await decoder.ready; return decoder;

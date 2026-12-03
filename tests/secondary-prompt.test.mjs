@@ -7,7 +7,8 @@ function element() {
     showModal(){assert.equal(this.open,false);this.open=true;},close(){this.open=false;this.fire('close');},focus(){}};
 }
 function setup() {
-  const nodes=Object.fromEntries(['dialog','summary','transcribe','download','downloadOnly','autoExport','exportOptions','exportError','apply','cancel','close'].map(name=>[name,element()]));
+  const nodes=Object.fromEntries(['dialog','summary','transcribe','download','downloadOnly','autoExport','exportOptions','exportError',
+    'cropOptions','cropStart','cropEnd','cropError','apply','cancel','close'].map(name=>[name,element()]));
   nodes.folders=['Transcripts','translations','temp'].map(name=>({name,input:element(),defaultChecked:name!=='translations'}));
   return {...nodes,prompt:createSecondaryPrompt(nodes)};
 }
@@ -112,5 +113,28 @@ test('all three processing modes exclude each other and download-only cancellati
   }
   const h=setup(),pending=h.prompt('Files');h.downloadOnly.checked=true;h.downloadOnly.fire('change');
   h.cancel.fire('click');assert.equal(await pending,null);
+});
+
+test('cropping starts at the whole WAV, validates the bounds and resets for the next selection',async()=>{
+  const h=setup(),format={sampleRate:16000,align:2,size:16000*2*502};
+  const full=h.prompt('One WAV',format);
+  assert.equal(h.cropOptions.hidden,false);
+  assert.equal(h.cropStart.value,'00:00');
+  assert.equal(h.cropEnd.value,'08:22');
+  h.apply.fire('click');assert.deepEqual(await full,{download:true});
+
+  const cropped=h.prompt('One WAV',format);
+  h.cropEnd.value='08:23';h.cropEnd.fire('input');
+  assert.equal(h.apply.disabled,true);
+  assert.match(h.cropError.textContent,/within the WAV duration/);
+  h.apply.fire('click');assert.equal(h.dialog.open,true);
+  h.cropStart.value='00:30.125';h.cropStart.fire('input');
+  h.cropEnd.value='07:50';h.cropEnd.fire('input');
+  assert.equal(h.apply.disabled,false);
+  h.downloadOnly.checked=true;h.downloadOnly.fire('change');
+  h.apply.fire('click');
+  assert.deepEqual(await cropped,{download:true,transcribe:false,wavCrop:{startFrame:482000,endFrame:7520000,sampleRate:16000}});
+  const next=h.prompt('Other selection');assert.equal(h.cropOptions.hidden,true);
+  h.apply.fire('click');assert.deepEqual(await next,{download:true});
 });
 

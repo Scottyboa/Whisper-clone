@@ -5,12 +5,13 @@ import { DevicesPanel, createAbortPrompt } from './devices-panel.mjs?v=20261121-
 import { SAMPLE_RATE, clock, duration, dateStamp, timeStamp, recordingName, recordingTranscriptName, download } from './audio.mjs?v=20261015-clock1';
 import { MailControl } from './graph.mjs?v=20261023-upload1';
 import { loadGoogle, importSonioxKey } from './drive.mjs';
-import { transcribeFile } from './soniox.mjs?v=20261203-secondary4';
-import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261030-enhance1';
-import { mergeSecondaryRecordings } from './secondary-recordings.mjs?v=20261203-secondary4';
+import { transcribeFile } from './soniox.mjs?v=20261203-wav-crop';
+import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-wav-crop';
+import { mergeSecondaryRecordings } from './secondary-recordings.mjs?v=20261203-wav-crop';
 import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary4';
-import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261029-secondary-download1';
-import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261203-secondary4';
+import { wavFormat } from './file-audio.mjs?v=20261203-wav-crop';
+import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261203-wav-crop';
+import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261203-wav-crop';
 import { vadDownloadFile } from './vad-download.mjs?v=20261203-secondary4';
 import { cancelFlacTasks } from './flac-tasks.mjs?v=20261017-flac2';
 import { PrivacyView } from './privacy-view.mjs?v=20261014-demo1';
@@ -76,7 +77,8 @@ function bootstrap() {
     autoExport:$('secondaryAutoExport'),exportOptions:$('secondaryExportOptions'),exportError:$('secondaryExportError'),
     folders:[{name:'Transcripts',input:$('secondaryExportOriginal'),defaultChecked:true},
       {name:'translations',input:$('secondaryExportTranslations')}, {name:'temp',input:$('secondaryExportTemp'),defaultChecked:true}],
-    cancel:$('secondaryCancel'),close:$('secondaryClose')});
+    cropOptions:$('secondaryCropOptions'),cropStart:$('secondaryCropStart'),cropEnd:$('secondaryCropEnd'),
+    cropError:$('secondaryCropError'),cancel:$('secondaryCancel'),close:$('secondaryClose')});
   const confirmAbort = createAbortPrompt({dialog:$('abortDialog'),text:$('abortQuestion'),yes:$('abortYes'),no:$('abortNo')});
   let deviceName = 'This computer';
   try { deviceName = localStorage.getItem('whisper-clone.device-name') || deviceName; } catch {}
@@ -386,34 +388,37 @@ function bootstrap() {
     $('secondaryFiles').value = ''; $('secondaryFiles').click();
   });
   $('secondaryFiles').addEventListener('change', async () => {
-    const selected = Array.from($('secondaryFiles').files || []);
+    const fileList = $('secondaryFiles').files;
+    const selected = Array.from(fileList || []);
     if (!selected.length || transcribing || vadProcessing) return;
     try {
       const sorted = sortSecondaryFiles(selected), first = sorted[0].source, last = sorted.at(-1).source;
-      const options = await secondaryPrompt(`Merge ${selected.length} secondary audio file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`);
+      const format = selected.length === 1 && /\.wav$/i.test(selected[0].name) ? await wavFormat(selected[0]) : null;
+      if (pageClosing || transcribing || vadProcessing || fileList !== $('secondaryFiles').files) return;
+      const options = await secondaryPrompt(`Merge ${selected.length} secondary audio file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`, format);
       if (!options || pageClosing || transcribing || vadProcessing) return;
       if (options.transcribe !== false && !apiKey) { message('Import a Soniox key to transcribe, or choose VAD Silero + WAV download only.', true); return; }
       $('secondaryStatus').textContent = ''; $('secondaryStatus').classList.remove('error');
       const enhancement = $('audioEnhancement').checked;
       if (options.transcribe === false) {
-        await downloadSecondaryOnly(sorted.map(item => item.file), enhancement); return;
+        await downloadSecondaryOnly(sorted.map(item => item.file), enhancement, options.wavCrop); return;
       }
       $('speakers').checked = true;
       const exportOptions = options.exportFolders ? {folders:[...options.exportFolders],account:mail.account || devices.account || drive.account} : null;
-      queueTranscription(null, apiKey, true, null, {files:sorted.map(item => item.file),download:options.download,export:exportOptions}, enhancement).catch(() => {});
+      queueTranscription(null, apiKey, true, null, {files:sorted.map(item => item.file),download:options.download,export:exportOptions,wavCrop:options.wavCrop}, enhancement).catch(() => {});
     } catch (error) { message(error.message || 'Secondary files could not be selected.', true); }
   });
-  async function prepareSecondary(files, enhancement, onStatus) {
-    const merged = await mergeSecondaryRecordings(files, onStatus);
+  async function prepareSecondary(files, enhancement, onStatus, wavCrop) {
+    const merged = await mergeSecondaryRecordings(files, onStatus, undefined, wavCrop);
     if (!merged.empty) merged.file = await enhanceAudioFile(merged.file, onStatus,
       {enabled:enhancement,signal:enhancementAbort.signal});
     return merged;
   }
-  async function downloadSecondaryOnly(files, enhancement) {
+  async function downloadSecondaryOnly(files, enhancement, wavCrop) {
     vadProcessing = true; updateKey();
     const status = $('secondaryStatus');
     try {
-      const merged = await prepareSecondary(files, enhancement, text => message(text));
+      const merged = await prepareSecondary(files, enhancement, text => message(text), wavCrop);
       if (pageClosing) return;
       if (merged.empty) {
         status.textContent = 'No speech detected in the selected secondary recordings. No WAV downloaded.';
@@ -452,7 +457,7 @@ function bootstrap() {
             }
             if (pageClosing) return;
           }
-          const merged = await prepareSecondary(secondary.files, enhancement, status => message(status));
+          const merged = await prepareSecondary(secondary.files, enhancement, status => message(status), secondary.wavCrop);
           if (pageClosing) return;
           if (merged.empty) throw new Error('No speech detected in the selected secondary recordings. No file downloaded or sent to Soniox.');
           source = merged.file;

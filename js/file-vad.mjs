@@ -54,14 +54,18 @@ export function retainedTiming(timing, ranges, keptSamples) {
   return result;
 }
 
-export async function trimDecodedAudio({ file, timing, secondary, includeSourceOffsets }, chunks, processor, progress = () => {}) {
+export async function trimDecodedAudio({ file, timing, secondary, includeSourceOffsets, wavCrop }, chunks, processor, progress = () => {}) {
   const parts = [], ranges = []; let cursor = 0, valid = 0, kept = 0, reported = -1;
+  // VAD runs on the cropped stream. Track retained positions on the original
+  // 16 kHz timeline for the transcript and the WAV metadata.
+  const sourceOffset = wavCrop ? Math.round(wavCrop.startFrame * SAMPLE_RATE / wavCrop.sampleRate) : 0;
   const retain = event => {
     if (event.msg !== 'SPEECH_END' || !event.audio?.length) return;
     const start = cursor - event.audio.length, end = Math.min(cursor, valid), count = end - start;
-    if (start < 0 || start < (ranges.at(-1)?.[0] || 0) + (ranges.at(-1)?.[1] || 0)) throw new Error('VAD returned invalid speech boundaries.');
+    const originalStart = start + sourceOffset;
+    if (start < 0 || originalStart < (ranges.at(-1)?.[0] || 0) + (ranges.at(-1)?.[1] || 0)) throw new Error('VAD returned invalid speech boundaries.');
     if (count <= 0) return;
-    ranges.push([start, count]); parts.push(toPCM(event.audio.subarray(0, count))); kept += count;
+    ranges.push([originalStart, count]); parts.push(toPCM(event.audio.subarray(0, count))); kept += count;
   };
   try {
     for await (const item of vadFrames(chunks)) {

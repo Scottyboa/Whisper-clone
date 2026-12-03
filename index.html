@@ -6,12 +6,12 @@
   <meta name="referrer" content="no-referrer">
   <title>Whisper-clone</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=20261030-enhance1">
+  <link rel="stylesheet" href="style.css?v=20261203-wav-crop">
   <script defer src="vendor/ort/ort.min.js"></script>
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261203-secondary4"></script>
+  <script type="module" src="js/app.mjs?v=20261203-wav-crop"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -252,6 +252,15 @@
     <button id="secondaryClose" class="drive-import-close" type="button" aria-label="Close Secondary rec options">×</button>
     <h2 id="secondaryTitle">Secondary rec options</h2>
     <p id="secondarySummary"></p>
+    <fieldset id="secondaryCropOptions" class="drive-folder-options" hidden>
+      <legend>Crop audio</legend>
+      <div class="secondary-crop-fields">
+        <label for="secondaryCropStart">Start<input id="secondaryCropStart" type="text" autocomplete="off" spellcheck="false" aria-describedby="secondaryCropHelp secondaryCropError"></label>
+        <label for="secondaryCropEnd">End<input id="secondaryCropEnd" type="text" autocomplete="off" spellcheck="false" aria-describedby="secondaryCropHelp secondaryCropError"></label>
+      </div>
+      <p id="secondaryCropHelp" class="secondary-crop-help">Times are relative to the start of the file. Use MM:SS or HH:MM:SS.</p>
+      <p id="secondaryCropError" class="devices-message" role="status"></p>
+    </fieldset>
     <fieldset class="drive-folder-options"><legend>Choose one option</legend>
     <label class="drive-import-option"><input id="secondaryTranscribeOnly" type="checkbox"><span>VAD Silero + transcribe</span></label>
     <label class="drive-import-option"><input id="secondaryWithDownload" type="checkbox" checked><span>VAD Silero + WAV download + transcribe</span></label>

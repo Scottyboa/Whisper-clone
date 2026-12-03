@@ -1,7 +1,27 @@
-export function createSecondaryPrompt({dialog, summary, transcribe, download, downloadOnly, autoExport, exportOptions, exportError, folders, apply, cancel, close}) {
-  let resolve = null;
+import { clock } from './audio.mjs?v=20261015-clock1';
+
+function readCropTime(value) {
+  const match = /^(?:(?:(\d+):)?([0-5]?\d):)?(\d+(?:\.\d{1,3})?)$/.exec(value.trim());
+  if (!match || (match[2] !== undefined && Number(match[3]) >= 60)) return NaN;
+  const [, hours, minutes, seconds] = match;
+  return Math.round(((Number(hours || 0) * 60 + Number(minutes || 0)) * 60 + Number(seconds)) * 1000);
+}
+
+export function createSecondaryPrompt({dialog, summary, transcribe, download, downloadOnly, autoExport, exportOptions, exportError,
+  cropOptions, cropStart, cropEnd, cropError, folders, apply, cancel, close}) {
+  let resolve = null, wav = null;
   const modes = [transcribe, download, downloadOnly];
   const chosen = () => folders.filter(folder => folder.input.checked).map(folder => folder.name);
+  const crop = () => {
+    if (!wav) return undefined;
+    const start = readCropTime(cropStart.value), end = readCropTime(cropEnd.value);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end > wav.durationMs) return null;
+    const startFrame = Math.round(start * wav.sampleRate / 1000);
+    const endFrame = Math.min(wav.frames, Math.round(end * wav.sampleRate / 1000));
+    if (startFrame >= endFrame) return null;
+    if (startFrame === 0 && endFrame === wav.frames) return undefined;
+    return { startFrame, endFrame, sampleRate:wav.sampleRate };
+  };
   const update = () => {
     const transcribing = transcribe.checked || download.checked;
     const selected = transcribing || downloadOnly.checked;
@@ -10,8 +30,11 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     autoExport.disabled = !transcribing;
     exportOptions.hidden = !exporting;
     folders.forEach(folder => { folder.input.disabled = !exporting; });
-    apply.disabled = exporting && !chosen().length;
-    exportError.textContent = apply.disabled ? 'Choose at least one OneDrive destination, or turn off automatic export.' : '';
+    const missingFolder = exporting && !chosen().length;
+    const invalidCrop = selected && crop() === null;
+    apply.disabled = missingFolder || invalidCrop;
+    exportError.textContent = missingFolder ? 'Choose at least one OneDrive destination, or turn off automatic export.' : '';
+    cropError.textContent = invalidCrop ? 'Enter a Start before End, within the WAV duration.' : '';
     apply.textContent = downloadOnly.checked ? 'Merge and download' : transcribing ? 'Merge and transcribe' : 'Exit';
     apply.classList.toggle('primary', selected);
   };
@@ -26,12 +49,20 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     });
   }
   autoExport.addEventListener('change', update);
+  cropStart.addEventListener('input', update);
+  cropEnd.addEventListener('input', update);
   folders.forEach(folder => folder.input.addEventListener('change', update));
   apply.addEventListener('click', () => {
-    if (downloadOnly.checked) { finish({download:true,transcribe:false}); return; }
-    const selected = transcribe.checked || download.checked;
-    if (selected && autoExport.checked && !chosen().length) { update(); return; }
-    finish(selected ? {download:download.checked, ...(autoExport.checked ? {exportFolders:chosen()} : {})} : null);
+    update();
+    if (apply.disabled) return;
+    if (!modes.some(input => input.checked)) { finish(null); return; }
+    const wavCrop = crop();
+    finish({
+      download: downloadOnly.checked || download.checked,
+      ...(downloadOnly.checked ? {transcribe:false} : {}),
+      ...(autoExport.checked ? {exportFolders:chosen()} : {}),
+      ...(wavCrop ? {wavCrop} : {}),
+    });
   });
   cancel.addEventListener('click', () => finish(null));
   close.addEventListener('click', () => finish(null));
@@ -42,9 +73,15 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     if (dialog.open) return;
     const done = resolve; resolve = null; done?.(null);
   });
-  const show = text => {
+  const show = (text, wavFormat) => {
     if (resolve) return Promise.resolve(null);
     summary.textContent = text;
+    wav = wavFormat?.size ? { frames:wavFormat.size / wavFormat.align, sampleRate:wavFormat.sampleRate,
+      durationMs:Math.ceil(wavFormat.size / wavFormat.align / wavFormat.sampleRate * 1000) } : null;
+    cropOptions.hidden = !wav;
+    cropStart.value = '00:00';
+    cropEnd.value = wav ? clock(wav.durationMs).replace(/^00:/, '') +
+      (wav.durationMs % 1000 ? `.${String(wav.durationMs % 1000).padStart(3, '0')}` : '') : '';
     transcribe.checked = false; download.checked = true; downloadOnly.checked = false; autoExport.checked = false;
     folders.forEach(folder => { folder.input.checked = !!folder.defaultChecked; });
     update();

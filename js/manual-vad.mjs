@@ -14,7 +14,7 @@ async function decodeNative(file) {
 
 function createVADRunner() {
   if (typeof Worker === 'undefined') throw new Error('Audio preparation requires a browser with Web Worker support.');
-  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261203-secondary4', import.meta.url), {type:'module'});
+  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261203-wav-crop', import.meta.url), {type:'module'});
   let pending = null, closed = false;
   const finish = (error, result) => {
     const job = pending; pending = null;
@@ -58,8 +58,8 @@ async function runVAD(prepared, progress) {
 export function createManualVADSession() {
   const runner = createVADRunner();
   return {
-    prepare:(file, status, includeSourceOffsets = false) => prepareManualAudio(file, status,
-      (prepared, progress) => runner.run({ ...prepared, includeSourceOffsets }, progress)),
+    prepare:(file, status, includeSourceOffsets = false, wavCrop) => prepareManualAudio(file, status,
+      (prepared, progress) => runner.run({ ...prepared, includeSourceOffsets, wavCrop }, progress)),
     close:runner.close,
   };
 }

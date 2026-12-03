@@ -1,14 +1,16 @@
-import { createManualVADSession } from './manual-vad.mjs?v=20261203-secondary4';
+import { createManualVADSession } from './manual-vad.mjs?v=20261203-wav-crop';
 import { wavBlob } from './audio.mjs?v=20261015-clock1';
 import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261203-secondary4';
 
-export async function mergeSecondaryRecordings(files, onStatus = () => {}, createSession = createManualVADSession) {
+export async function mergeSecondaryRecordings(files, onStatus = () => {}, createSession = createManualVADSession, wavCrop) {
   const items = sortSecondaryFiles(files), parts = [], ranges = [];
+  if (wavCrop && items.length !== 1) throw new Error('Choose one WAV to crop.');
   const session = createSession(); let samples = 0;
   try {
     for (const [index, {file, source}] of items.entries()) {
       const stamped = source.time.length === 8;
-      const result = await session.prepare(file, text => onStatus(`Secondary rec ${index + 1}/${items.length} · ${file.name} · ${text}`), stamped);
+      const result = await session.prepare(file, text => onStatus(`Secondary rec ${index + 1}/${items.length} · ${file.name} · ${text}`),
+        stamped, wavCrop);
       if (result.empty) continue;
       // The shared VAD emits only clean, canonical mono 16 kHz, 16-bit WAVs.
       const header = new Uint8Array(await result.file.slice(0, 44).arrayBuffer());

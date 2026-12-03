@@ -14,6 +14,14 @@ adjustments. It validates the date and time, rejects duplicate names, and sorts
 by date and time, then by recorder sequence for tied legacy clips. File
 modification timestamps are never used. Filename years are 2000–2099.
 
+With one PCM or IEEE float WAV selected, the same dialog offers **Crop audio**.
+Start and End are positions within the file, with the whole file selected by
+default. Use MM:SS or HH:MM:SS, with optional fractional seconds. The decoder
+reads only the selected sample range before Silero runs. For the date-and-time
+filename format, the transcript and generated WAV metadata include the original
+sample positions, including the crop offset. This works in all three processing
+modes.
+
 The main **Audio enhancement** checkbox is off by default and applies after VAD
 in all three modes. It filters low rumble at 70 Hz and adjusts levels with up to
 about 6 dB boost. Downloads and transcription share the same completed processed

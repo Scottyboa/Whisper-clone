@@ -5,9 +5,11 @@ import { readFileSync } from 'node:fs';
 import { decodeFileChunks } from '../js/file-audio.mjs';
 import { vadFrames, trimDecodedAudio, retainedTiming } from '../js/file-vad.mjs';
 import { prepareManualAudio, cancelManualVAD } from '../js/manual-vad.mjs';
-import { transcribeFile } from '../js/soniox.mjs';
+import { renderTranscript, transcribeFile } from '../js/soniox.mjs';
 import { enhanceAudioFile } from '../js/audio-enhancement.mjs';
 import { wavBlob, VAD_RULES } from '../js/audio.mjs';
+import { mergeSecondaryRecordings } from '../js/secondary-recordings.mjs';
+import { readSecondary, renderSecondary } from '../js/secondary-sections.mjs';
 
 const sandbox = { self: { ort: {} }, console };
 vm.runInNewContext(readFileSync(new URL('../vendor/vad/bundle.min.js', import.meta.url), 'utf8'), sandbox);
@@ -39,6 +41,29 @@ test('silent and too-short noise-only recordings produce no uploadable file', as
     const result = await trim({ file: wav(pcm), timing: null });
     assert.equal(result.empty, true); assert.equal(result.file, null);
   }
+});
+
+test('one WAV is cropped before VAD and reimport restores the original speaker clock', async () => {
+  const pcm = new Int16Array(frame * 32);
+  pcm.fill(29000, 0, frame * 5);
+  pcm.fill(11000, frame * 10, frame * 14);
+  pcm.fill(25000, frame * 23);
+  const file = new File([wavBlob([pcm])],'2026-12-02 23-59-59.wav',{type:'audio/wav'});
+  const crop = {startFrame:frame * 7,endFrame:frame * 21,sampleRate:16000};
+  const createSession = () => ({
+    prepare: (source, _status, includeSourceOffsets, wavCrop) => trimDecodedAudio({file:source,includeSourceOffsets,wavCrop},
+      decodeFileChunks(source,{wavCrop}),processor()),
+    close(){},
+  });
+  const result = await mergeSecondaryRecordings([file],()=>{},createSession,crop);
+  const parsed = await readSecondary(result.file);
+  assert.deepEqual(parsed.secondary.ranges,[[0, frame * 11, 0, frame * 8]]);
+  const retained = new Int16Array(await parsed.file.slice(44).arrayBuffer());
+  assert.equal(Math.max(...retained),10999);
+  assert.equal(retained.length,frame * 11);
+  const text=renderSecondary({tokens:[{speaker:1,start_ms:250,text:'Kept speech'}]},parsed.secondary,renderTranscript);
+  assert.match(text,/\(00:00:00\) Speaker 1: Kept speech/);
+  await assert.rejects(mergeSecondaryRecordings([file],()=>{},createSession,{...crop,endFrame:pcm.length+1}),/outside the WAV/);
 });
 
 test('fractional resampling and stereo mixing are independent of decoder chunk boundaries', async () => {
