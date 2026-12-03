@@ -1,22 +1,23 @@
 # Secondary recordings
 
-Use Secondary rec to select up to 1,000 WAVs named
-like `R-00058_2610251719_SVOS.WAV` or `R-00059_2610252019_REC.WAV`, then
-choose an output mode and confirm. Both endings can be mixed in the
-same selection, and filename matching is case-insensitive.
+Use **Secondary rec** to select up to 1,000 files. A selection can mix both
+filename formats.
 
-The name encodes YY MM DD HH mm. Dates and times are used exactly as written
-in those filenames, without timezone or daylight-saving adjustments. For
-example, `2610252019_REC` means 25 October 2026 at 20:19. Calendar dates, hour
-and minute are validated; unknown names and duplicate filenames fail before
-processing. Files sort by filename date and time, then recorder sequence number
-for tied minutes. File modification timestamps are never used. Filename years
-are interpreted as 2000–2099.
+- Date and time, such as `2026-12-02 23-09-48.mp3` or
+  `2026-12-02 23-09-48.wav`. Colon, slash, underscore, and dot separators in
+  the time are also recognized. File decoding uses the existing audio support.
+- Recorder sequence and minute, such as `R-00058_2610251719_SVOS.WAV` or
+  `R-00059_2610252019_REC.WAV`.
 
-The main **Audio enhancement** checkbox is on by default and applies after VAD
+The app uses the clock in the filename without timezone or daylight-saving
+adjustments. It validates the date and time, rejects duplicate names, and sorts
+by date and time, then by recorder sequence for tied legacy clips. File
+modification timestamps are never used. Filename years are 2000–2099.
+
+The main **Audio enhancement** checkbox is off by default and applies after VAD
 in all three modes. It filters low rumble at 70 Hz and adjusts levels with up to
 about 6 dB boost. Downloads and transcription share the same completed processed
-audio, with source metadata intact. Uncheck it for the previous VAD-only audio.
+audio, with source metadata intact.
 The setting is captured when confirming the Secondary rec options.
 
 The options prompt offers three mutually exclusive processing checkboxes:
@@ -54,8 +55,7 @@ uses silent authentication and cannot switch accounts mid-job.
 Each source receives the same pinned Silero VAD as manual transcription. One
 worker/model is reused for the batch, with its frame and model state reset
 between files. Standard WAV formats are decoded in bounded chunks and converted
-to mono 16 kHz, 16-bit retained PCM. Other browser-supported WAV encodings use
-the existing native decoder fallback. Processing is sequential, and Blob slices
+to mono 16 kHz, 16-bit retained PCM. Other supported codecs such as MP3 can use the browser’s native audio decoder. Processing is sequential, and Blob slices
 are combined without copying all retained PCM into another full-length array.
 A decoding/VAD failure stops the batch before any partial provider request.
 The worker is released on success, error or page close.
@@ -63,7 +63,7 @@ The worker is released on success, error or page close.
 The downloaded WAV starts with `secondary rec - ` and uses the usual recording
 filename format. The interval uses the filename dates and times of the first and last selected files;
 the last filename time is the last clip's start label, not a measured stop time.
-Seconds are 00 placeholders because these names contain only minute precision.
+Date-and-time filenames keep their exact seconds. Older names use 00 in output filenames.
 The parenthesized duration is the merged retained audio duration, rounded with
 the app's existing duration formatter. Both dates appear when crossing midnight.
 Silence between clips is not reinserted. Original files are not modified.
@@ -72,8 +72,10 @@ In either transcription mode, the app submits the merged speech to Soniox once, 
 and no redundant VAD pass. Transcript tokens are assigned to their original
 source sections by their sample offsets in the merged audio. Speaker paragraphs
 restart at every source boundary, even if the speaker label is unchanged.
-Sections show the filename date and minute, alongside the unchanged
-original filename for reference. The merge confirmation, WAV name, TXT title,
+Sections show the filename date and time alongside the original filename.
+For date-and-time filenames, speaker timestamps add back the audio positions
+removed by Silero to the filename start time. If the recorder had already
+removed silence before creating the file, that missing time cannot be inferred. The merge confirmation, WAV name, TXT title,
 section headings and Drive export name all use those original labels. A source
 with no detected speech gets an explicit marker; an entirely silent batch produces no WAV or
 provider job. If Soniox returns text without usable timestamps, grouping fails
@@ -95,20 +97,19 @@ Recording and its existing email/Devices commands continue independently.
 
 ## Source metadata and reimport
 
-A private `wcsr` RIFF chunk stores a versioned map with source names, dates and
-minutes, plus sample ranges identifying which source each retained part belongs
-to. Version 3 stores the original filename labels. Version 1 WAVs already used
+A private `wcsr` RIFF chunk stores source names, times and retained sample
+ranges. Version 4 also stores the original sample positions for recordings
+with second-precision filenames. Version 3 stores the legacy filename labels. Version 1 WAVs already used
 raw labels and remain supported. Version 2 WAVs from the temporary clock patch
 are validated using their old metadata rules, then restored to the original
 filename labels on import. No hour adjustment is applied to current input or
-output. Reimport and additional VAD passes preserve the version 3 labels.
+output. Reimport and additional VAD passes preserve the labels and any source offsets.
 Imported secondary audio receives its generated filename based on those labels
 for further processing/downloads. Players can ignore the private chunk.
 Reimport validates the metadata and strips it before provider upload. A later
 manual VAD pass composes new cuts through the source sample ranges.
 
-It does not invent wall-clock timestamps inside voice-activated clips, which
-may already have discarded intervals. Legacy app WAV/FLAC clock maps continue
+Legacy voice-activated clips keep their minute-precision headings. Legacy app WAV/FLAC clock maps continue
 to use their existing separate metadata support. Re-encoding with another tool
 may remove private metadata.
 

@@ -131,3 +131,41 @@ test('REC and SVOS files merge together in filename order with unadjusted titles
   assert.match(text,/15:09[^]*Speaker 1: First[^]*17:19[^]*Speaker 2: Middle[^]*20:19 — R-00059_2610252019_REC.WAV[^]*Speaker 1: REC clip/);
   assert.match(secondaryNames(prepared.secondary).transcript,/_20-19-00-000_VAD-0m3s\.txt$/);
 });
+
+test('date-and-time filenames support recorder separators and validate seconds',()=>{
+  for (const name of ['2026-12-02 23/09/48.mp3','2026-12-02 23:09:48.MP3',
+    '2026-12-02_23-09-48.wav','2026-12-02T23.09.48.m4a']) {
+    assert.equal(secondarySource(name).date,'2026-12-02');
+    assert.equal(secondarySource(name).time,'23:09:48');
+  }
+  for (const name of ['2026-12-02 23-09-60.mp3','2026-02-29 23-09-48.wav','2026-12-02 23-09-48.exe'])
+    assert.throws(()=>secondarySource(name));
+});
+
+test('mixed recordings keep original speaker clocks through WAV download and a second VAD pass',async()=>{
+  const legacy='R-00001_2612022309_REC.WAV', mp3='2026-12-02 23-09-48.mp3';
+  const calls=[];
+  const merged=await mergeSecondaryRecordings([new File(['mp3 fixture'],mp3,{type:'audio/mpeg'}),source(legacy)],()=>{},()=>({
+    async prepare(file, _status, includeSourceOffsets) {
+      calls.push([file.name,includeSourceOffsets]);
+      return file.name===mp3 ? {
+        file:new File([wavBlob([new Int16Array(32000)])], 'processed.wav', {type:'audio/wav'}),
+        sourceOffsets:[[32000,16000],[192000,16000]],
+      } : {file};
+    },
+    close(){},
+  }));
+  assert.deepEqual(calls,[[legacy,false],[mp3,true]]);
+  assert.equal(merged.file.name,'secondary rec - 2026-12-02_23-09-00_to_23-09-48_(0m3s).wav');
+  const {secondary}=await readSecondary(merged.file);
+  assert.equal(secondary.version,4);
+  assert.deepEqual(secondary.ranges,[[0,16000,0],[16000,16000,1,32000],[32000,16000,1,192000]]);
+  const text=renderSecondary({tokens:[
+    {start_ms:0,speaker:1,text:'Legacy'},{start_ms:1000,speaker:1,text:'First'},{start_ms:2000,speaker:2,text:'Second'},
+  ]},secondary,renderTranscript);
+  assert.match(text,/23:09 — R-[^]*\n\nSpeaker 1: Legacy/);
+  assert.match(text,/23:09:48 — 2026-12-02 23-09-48.mp3[^]*\(23:09:50\) Speaker 1: First[^]*\(23:10:00\) Speaker 2: Second/);
+  const trimmed=retainedSecondary(secondary,[[24000,20000]],20000);
+  assert.deepEqual(trimmed.ranges,[[0,8000,1,40000],[8000,12000,1,192000]]);
+  assert.throws(()=>validateSecondary({...secondary,ranges:[[0,16000,0],[16000,32000,1]]},48000),/timestamps/);
+});

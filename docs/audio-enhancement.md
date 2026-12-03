@@ -1,9 +1,7 @@
 # Audio enhancement
 
-The **Audio enhancement** checkbox beside Speaker labels is on when the page
-opens, including before importing a Soniox key. Uncheck it to retain the prior
-audio behavior. Silero VAD, its shared thresholds and microphone settings are
-unchanged in either case.
+The **Audio enhancement** checkbox beside Speaker labels starts unchecked.
+Silero VAD still runs in both settings.
 
 After Silero VAD, enhancement applies a non-resonant 70 Hz Butterworth high-pass
 filter and one constant gain over the completed audio. The peak target is

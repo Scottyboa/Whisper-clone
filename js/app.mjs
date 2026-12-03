@@ -5,13 +5,13 @@ import { DevicesPanel, createAbortPrompt } from './devices-panel.mjs?v=20261121-
 import { SAMPLE_RATE, clock, duration, dateStamp, timeStamp, recordingName, recordingTranscriptName, download } from './audio.mjs?v=20261015-clock1';
 import { MailControl } from './graph.mjs?v=20261023-upload1';
 import { loadGoogle, importSonioxKey } from './drive.mjs';
-import { transcribeFile } from './soniox.mjs?v=20261107-speech1';
+import { transcribeFile } from './soniox.mjs?v=20261203-secondary4';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261030-enhance1';
-import { mergeSecondaryRecordings } from './secondary-recordings.mjs?v=20261025-secondary3';
-import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261025-secondary3';
+import { mergeSecondaryRecordings } from './secondary-recordings.mjs?v=20261203-secondary4';
+import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary4';
 import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261029-secondary-download1';
-import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261025-secondary3';
-import { vadDownloadFile } from './vad-download.mjs?v=20261025-secondary3';
+import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261203-secondary4';
+import { vadDownloadFile } from './vad-download.mjs?v=20261203-secondary4';
 import { cancelFlacTasks } from './flac-tasks.mjs?v=20261017-flac2';
 import { PrivacyView } from './privacy-view.mjs?v=20261014-demo1';
 import { TranscriptDrive } from './transcript-drive.mjs?v=20261018-folders1';
@@ -36,7 +36,8 @@ function bootstrap() {
   let commandGeneration = 0;
   const enhancementAbort = new AbortController();
   $('speakers').checked = true;
-  $('audioEnhancement').checked = true;
+  $('audioEnhancement').checked = false;
+  $('awake').checked = true;
   const message = (text = '', error = false) => { $('message').textContent = text; $('message').classList.toggle('error', error); };
   $('copyTranscript').addEventListener('click', async () => {
     const text = $('transcript').value;
@@ -303,7 +304,7 @@ function bootstrap() {
   async function acquireWakeLock() {
     const generation = ++wakeGeneration;
     if (!$('awake').checked) return;
-    if (!navigator.wakeLock) { $('awake').checked = false; $('awakeStatus').textContent = 'Unavailable'; return; }
+    if (!navigator.wakeLock) { $('awakeStatus').textContent = 'Unavailable'; return; }
     if (document.visibilityState !== 'visible') { $('awakeStatus').textContent = 'Inactive'; return; }
     if (wakeLock && !wakeLock.released) { $('awakeStatus').textContent = 'Active'; return; }
     try {
@@ -320,6 +321,7 @@ function bootstrap() {
     else { wakeGeneration++; wakeLock?.release().catch(() => {}); wakeLock = null; $('awakeStatus').textContent = 'Off'; }
   });
   document.addEventListener('visibilitychange', () => { if ($('awake').checked) acquireWakeLock(); });
+  acquireWakeLock();
 
   $('import').addEventListener('click', () => {
     $('backupPassword').value = ''; $('importStatus').textContent = '';
@@ -388,7 +390,7 @@ function bootstrap() {
     if (!selected.length || transcribing || vadProcessing) return;
     try {
       const sorted = sortSecondaryFiles(selected), first = sorted[0].source, last = sorted.at(-1).source;
-      const options = await secondaryPrompt(`Merge ${selected.length} secondary WAV file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`);
+      const options = await secondaryPrompt(`Merge ${selected.length} secondary audio file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`);
       if (!options || pageClosing || transcribing || vadProcessing) return;
       if (options.transcribe !== false && !apiKey) { message('Import a Soniox key to transcribe, or choose VAD Silero + WAV download only.', true); return; }
       $('secondaryStatus').textContent = ''; $('secondaryStatus').classList.remove('error');

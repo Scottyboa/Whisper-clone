@@ -73,5 +73,5 @@ test('current metadata validates original labels and rejects damaged times and u
   const {map}=legacyWav(1),current=validateSecondary(map,16000);
   assert.deepEqual(validateSecondary(current,16000),current);
   assert.throws(()=>validateSecondary({...current,sources:[{...current.sources[0],time:'14:00'}]},16000));
-  assert.throws(()=>validateSecondary({...current,version:4},16000));
+  assert.throws(()=>validateSecondary({...current,version:5},16000));
 });

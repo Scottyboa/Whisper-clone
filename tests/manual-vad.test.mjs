@@ -25,10 +25,11 @@ test('fresh VAD removes long silent sections and keeps pre-padding, tail and the
   const pcm = new Int16Array(frame * 16 + 123);
   pcm.fill(10000, frame * 3, frame * 7); pcm.fill(15000, frame * 13);
   const timing = { version: 1, sampleRate: 16000, timeZone: 'Europe/Oslo', segments: [[0, pcm.length, epoch]] };
-  const result = await trim({ file: wav(pcm), timing });
+  const result = await trim({ file: wav(pcm), timing, includeSourceOffsets:true });
   assert.equal(result.file.type, 'audio/wav');
   assert.equal(result.file.size, 44 + (frame * 15 + 123) * 2);
   assert.deepEqual(result.timing.segments, [[0, frame * 11, epoch + 96], [frame * 11, frame * 4 + 123, epoch + 1152]]);
+  assert.deepEqual(result.sourceOffsets, [[frame, frame * 11], [frame * 12, frame * 4 + 123]]);
   const view = new DataView(await result.file.arrayBuffer());
   assert.ok(view.getInt16(result.file.size - 2, true) > 14000, 'the final real sample survives without padded samples');
 });

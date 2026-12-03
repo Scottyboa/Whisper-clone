@@ -1,4 +1,4 @@
-import { prepareAudio } from './audio-import.mjs?v=20261025-secondary3';
+import { prepareAudio } from './audio-import.mjs?v=20261203-secondary4';
 
 const active = new Map();
 async function decodeNative(file) {
@@ -14,7 +14,7 @@ async function decodeNative(file) {
 
 function createVADRunner() {
   if (typeof Worker === 'undefined') throw new Error('Audio preparation requires a browser with Web Worker support.');
-  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261025-secondary3', import.meta.url), {type:'module'});
+  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261203-secondary4', import.meta.url), {type:'module'});
   let pending = null, closed = false;
   const finish = (error, result) => {
     const job = pending; pending = null;
@@ -57,7 +57,11 @@ async function runVAD(prepared, progress) {
 // releases the worker on success, failure or page close.
 export function createManualVADSession() {
   const runner = createVADRunner();
-  return {prepare:(file, status) => prepareManualAudio(file, status, runner.run), close:runner.close};
+  return {
+    prepare:(file, status, includeSourceOffsets = false) => prepareManualAudio(file, status,
+      (prepared, progress) => runner.run({ ...prepared, includeSourceOffsets }, progress)),
+    close:runner.close,
+  };
 }
 
 export async function prepareManualAudio(file, onStatus = () => {}, run = runVAD) {

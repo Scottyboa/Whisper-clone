@@ -18,7 +18,7 @@ const account = { homeAccountId: 'recording-account' };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
 const app = readFileSync(new URL('../js/app.mjs', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '');
-function harness({ key = 'soniox-key', speech = true, timed = false, transcribe, upload, onCapture, onDrain, downloadError = false, abortConfirmed = true, readDrive, prepareVAD, secondaryMerge, authorize, enhancement = false, enhance } = {}) {
+function harness({ key = 'soniox-key', speech = true, timed = false, transcribe, upload, onCapture, onDrain, downloadError = false, abortConfirmed = true, readDrive, prepareVAD, secondaryMerge, authorize, enhancement = false, enhance, wakeLock } = {}) {
   const elements = new Map(), downloads = [], transcriptions = [], uploads = [], commands = [], captures = [], importCalls = [], authCalls=[], enhancements=[];
   const makeElement = () => ({
     value: '', checked: false, disabled: false, textContent: '', children: [], listeners: new Map(),
@@ -64,8 +64,8 @@ function harness({ key = 'soniox-key', speech = true, timed = false, transcribe,
     PrivacyView: class {}, AppGuide, File, createDriveImportPrompt, createSecondaryPrompt, DeviceControl:Devices, DevicesPanel:class{dispose(){}},createAbortPrompt:()=>async()=>abortConfirmed,
     transcribeFile: async (...args) => { transcriptions.push(args); return transcribe ? transcribe(...args) : 'Speaker 1: Hello\n\nSpeaker 2: Hi'; },
     sessionStorage: {getItem: name => name.endsWith('soniox-key') ? key : null, setItem() {}, removeItem() {}},
-    document: {getElementById:el,querySelector:makeElement,createElement:makeElement,createTextNode:text=>({text}),addEventListener() {}},
-    window: {opener:null,addEventListener() {}}, location: {}, navigator: {}, setInterval() {}, confirm:()=>true,
+    document: {visibilityState:'visible',getElementById:el,querySelector:makeElement,createElement:makeElement,createTextNode:text=>({text}),addEventListener() {}},
+    window: {opener:null,addEventListener() {}}, location: {}, navigator: {wakeLock}, setInterval() {}, confirm:()=>true,
   });
   vm.runInContext(app,context);
   const defaultEnhancement=el('audioEnhancement').checked;
@@ -750,10 +750,23 @@ test('WAV-only processing preserves the existing transcript export filename and 
   assert.match(noKey.el('message').textContent,/Import a Soniox key/);
 });
 
-test('enhancement defaults on and stays available without a Soniox key beside speaker labels',()=>{
-  const h=harness({key:''});assert.equal(h.defaultEnhancement,true);
+test('browser startup requests a screen wake lock with Keep awake on', async()=>{
+  const requests=[];
+  const h=harness({wakeLock:{async request(type) {
+    requests.push(type);
+    return {addEventListener(){},release:async()=>{}};
+  }}});
+  await tick();
+  assert.deepEqual(requests,['screen']);
+  assert.equal(h.el('awakeStatus').textContent,'Active');
+});
+
+test('enhancement defaults off and stays available without a Soniox key beside speaker labels',()=>{
+  const h=harness({key:''});assert.equal(h.defaultEnhancement,false);
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  assert.match(html,/<input id="audioEnhancement"[^>]*checked/);
+  assert.doesNotMatch(html,/<input id="audioEnhancement"[^>]*checked/);
+  assert.match(html,/<input id="awake"[^>]*checked/);
+  assert.equal(h.el('awake').checked,true);
   assert.match(html,/id="speakers"[^]*?<\/label>\s*<label[^]*?id="audioEnhancement"/);
   assert.equal(h.el('audioEnhancement').disabled,false);
 });

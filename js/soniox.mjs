@@ -1,7 +1,7 @@
-import { renderSecondary, secondaryNames } from './secondary-sections.mjs?v=20261025-secondary3';
+import { renderSecondary, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary4';
 import { clockLabel } from './wav-timing.mjs?v=20261015-clock1';
-import { prepareAudio } from './audio-import.mjs?v=20261025-secondary3';
-import { prepareManualAudio } from './manual-vad.mjs?v=20261025-secondary3';
+import { prepareAudio } from './audio-import.mjs?v=20261203-secondary4';
+import { prepareManualAudio } from './manual-vad.mjs?v=20261203-secondary4';
 import { CONFIG } from './config.mjs';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261030-enhance1';
 
