@@ -1,7 +1,7 @@
-import { renderSecondary, secondaryNames } from './secondary-sections.mjs?v=20261203-native-rate';
+import { renderSecondary, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary-epoch';
 import { clockLabel } from './wav-timing.mjs?v=20261203-native-rate';
-import { prepareAudio } from './audio-import.mjs?v=20261203-native-rate';
-import { prepareManualAudio } from './manual-vad.mjs?v=20261203-native-rate';
+import { prepareAudio } from './audio-import.mjs?v=20261203-secondary-epoch';
+import { prepareManualAudio } from './manual-vad.mjs?v=20261203-secondary-epoch';
 import { CONFIG } from './config.mjs';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
 

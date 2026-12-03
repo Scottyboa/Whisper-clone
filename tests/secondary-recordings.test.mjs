@@ -169,3 +169,45 @@ test('mixed recordings keep original speaker clocks through WAV download and a s
   assert.deepEqual(trimmed.ranges,[[0,8000,1,40000],[8000,12000,1,192000]]);
   assert.throws(()=>validateSecondary({...secondary,ranges:[[0,16000,0],[16000,32000,1]]},48000),/timestamps/);
 });
+
+test('Unix WAV names use Norway time and can be selected with existing filename formats', () => {
+  assert.deepEqual(secondarySource('1796280496.WAV'),
+    {name:'1796280496.WAV',date:'2026-12-03',time:'07:48:16',sequence:0});
+  const summer = Date.parse('2026-07-10T22:15:00Z') / 1000 + '.wav';
+  assert.equal(secondarySource(summer).date,'2026-07-11');
+  assert.equal(secondarySource(summer).time,'00:15:00');
+  const mixed = ['1796284038.WAV','2026-12-03 08-05-00.wav','1796280496.WAV'];
+  assert.deepEqual(sortSecondaryFiles(mixed.map(name => source(name))).map(item => item.source.name),
+    [mixed[2],mixed[1],mixed[0]]);
+  for (const name of ['17962804960.WAV','1796280496.mp3','1796280496-extra.WAV'])
+    assert.throws(() => secondarySource(name), /Unsupported secondary filename/);
+});
+
+test('Unix WAV crop offsets and VAD gaps survive download and reimport, including the daylight-saving change', async () => {
+  const name = Date.parse('2026-10-25T00:59:50Z') / 1000 + '.WAV';
+  const later = Date.parse('2026-10-25T01:00:10Z') / 1000 + '.WAV';
+  assert.deepEqual(sortSecondaryFiles([source(later),source(name)]).map(item => item.source.name),[name,later]);
+
+  const crop = {startFrame:16000 * 5,endFrame:16000 * 20,sampleRate:16000};
+  const merged = await mergeSecondaryRecordings([source(name)], () => {}, () => ({
+    async prepare(file, _status, includeSourceOffsets, wavCrop) {
+      assert.equal(file.name,name);
+      assert.equal(includeSourceOffsets,true);
+      assert.deepEqual(wavCrop,crop);
+      return {
+        file:new File([wavBlob([new Int16Array(32000)])], 'processed.wav',{type:'audio/wav'}),
+        sourceOffsets:[[16000 * 6,16000],[16000 * 15,16000]],
+      };
+    },
+    close(){},
+  }), crop);
+  const clean = await readSecondary(merged.file);
+  const {secondary} = await prepareAudio(await vadDownloadFile(clean));
+  assert.equal(secondary.version,4);
+  assert.deepEqual(secondary.ranges,[[0,16000,0,96000],[16000,16000,0,240000]]);
+  const text = renderSecondary({tokens:[
+    {start_ms:0,speaker:1,text:'Before'},
+    {start_ms:1000,speaker:2,text:'After'},
+  ]},secondary,renderTranscript);
+  assert.match(text,/02:59:50 — [0-9]+\.WAV\n\n\(02:59:56\) Speaker 1: Before\n\n\(02:00:05\) Speaker 2: After/);
+});

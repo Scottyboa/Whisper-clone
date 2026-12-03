@@ -1,6 +1,6 @@
 import { VAD_RULES } from './audio.mjs?v=20261203-native-rate';
 import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261203-native-rate';
-import { trimDecodedAudio } from './file-vad.mjs?v=20261203-native-rate';
+import { trimDecodedAudio } from './file-vad.mjs?v=20261203-secondary-epoch';
 
 let nativeResolve, nativeReject, modelPromise;
 async function getModel() {

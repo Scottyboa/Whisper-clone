@@ -1,8 +1,8 @@
-import { createManualVADSession } from './manual-vad.mjs?v=20261203-native-rate';
+import { createManualVADSession } from './manual-vad.mjs?v=20261203-secondary-epoch';
 import { SAMPLE_RATE, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
 import { decodeFileChunks, wavFormat } from './file-audio.mjs?v=20261203-native-rate';
-import { vadFrames } from './file-vad.mjs?v=20261203-native-rate';
-import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261203-native-rate';
+import { vadFrames } from './file-vad.mjs?v=20261203-secondary-epoch';
+import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261203-secondary-epoch';
 
 // All sources in one WAV need a common format. For mixed recordings, use
 // the legacy 16 kHz mono format and convert only the retained audio.

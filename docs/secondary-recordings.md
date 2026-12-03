@@ -1,24 +1,26 @@
 # Secondary recordings
 
-Use **Secondary rec** to select up to 1,000 files. A selection can mix both
+Use **Secondary rec** to select up to 1,000 files. A selection can mix these
 filename formats.
 
 - Date and time, such as `2026-12-02 23-09-48.mp3` or
   `2026-12-02 23-09-48.wav`. Colon, slash, underscore, and dot separators in
   the time are also recognized. File decoding uses the existing audio support.
+- Unix timestamp in seconds, such as `1796280496.WAV`. The number is the recording start time.
 - Recorder sequence and minute, such as `R-00058_2610251719_SVOS.WAV` or
   `R-00059_2610252019_REC.WAV`.
 
-The app uses the clock in the filename without timezone or daylight-saving
-adjustments. It validates the date and time, rejects duplicate names, and sorts
-by date and time, then by recorder sequence for tied legacy clips. File
-modification timestamps are never used. Filename years are 2000–2099.
+The app uses explicit date and time labels as written. Unix timestamps are
+displayed in Europe/Oslo, with daylight saving applied at the time of the
+recording. Unix-only selections sort by the timestamp itself. Mixed selections
+sort by the displayed date and time, then by recorder sequence for tied legacy
+clips. The app validates names and rejects duplicates. File modification times
+are ignored. Explicit date and time labels use years 2000–2099.
 
 With one PCM or IEEE float WAV selected, the same dialog offers **Crop audio**.
 Start and End are positions within the file, with the whole file selected by
 default. Use MM:SS or HH:MM:SS, with optional fractional seconds. The decoder
-reads only the selected sample range before Silero runs. For the date-and-time
-filename format, the transcript and generated WAV metadata include the original
+reads only the selected sample range before Silero runs. For filenames with second-precision start times, the transcript and generated WAV metadata include the original
 sample positions, including the crop offset. This works in all three processing
 modes.
 
@@ -71,7 +73,7 @@ The worker is released on success, error or page close.
 The downloaded WAV starts with `secondary rec - ` and uses the usual recording
 filename format. The interval uses the filename dates and times of the first and last selected files;
 the last filename time is the last clip's start label, not a measured stop time.
-Date-and-time filenames keep their exact seconds. Older names use 00 in output filenames.
+Unix and date-and-time filenames keep their exact seconds. Older names use 00 in output filenames.
 The parenthesized duration is the merged retained audio duration, rounded with
 the app's existing duration formatter. Both dates appear when crossing midnight.
 Silence between clips is not reinserted. Original files are not modified.
@@ -81,7 +83,7 @@ and no redundant VAD pass. Transcript tokens are assigned to their original
 source sections by their sample offsets in the merged audio. Speaker paragraphs
 restart at every source boundary, even if the speaker label is unchanged.
 Sections show the filename date and time alongside the original filename.
-For date-and-time filenames, speaker timestamps add back the audio positions
+For Unix and date-and-time filenames, speaker timestamps add back the audio positions
 removed by Silero to the filename start time. If the recorder had already
 removed silence before creating the file, that missing time cannot be inferred. The merge confirmation, WAV name, TXT title,
 section headings and Drive export name all use those original labels. A source
@@ -110,8 +112,7 @@ ranges. Version 4 also stores the original sample positions for recordings
 with second-precision filenames. Version 3 stores the legacy filename labels. Version 1 WAVs already used
 raw labels and remain supported. Version 2 WAVs from the temporary clock patch
 are validated using their old metadata rules, then restored to the original
-filename labels on import. No hour adjustment is applied to current input or
-output. Reimport and additional VAD passes preserve the labels and any source offsets.
+filename labels on import. Reimport and additional VAD passes preserve the labels and any source offsets.
 Imported secondary audio receives its generated filename based on those labels
 for further processing/downloads. Players can ignore the private chunk.
 Reimport validates the metadata and strips it before provider upload. A later

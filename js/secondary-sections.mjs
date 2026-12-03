@@ -5,13 +5,25 @@ import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
 
 const CHUNK = 'wcsr', MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_SECONDARY_FILES = 1000;
+const RECORDER_TIME_ZONE = 'Europe/Oslo';
+const unixClock = new Intl.DateTimeFormat('en-GB', {timeZone:RECORDER_TIME_ZONE,
+  year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
 let legacyClock;
-// Read the recorder's filename labels verbatim. No timezone/DST adjustment is
-// applied to new input. UTC arithmetic preserves the recorder's wall clock.
+function unixStart(name) {
+  const match = /^([1-9]\d{9})\.wav$/i.exec(name || '');
+  return match ? Number(match[1]) * 1000 : null;
+}
 function recorderSource(name) {
+  const epoch = unixStart(name);
+  if (Number.isFinite(epoch)) {
+    const parts = Object.fromEntries(unixClock.formatToParts(epoch).map(part => [part.type, part.value]));
+    const date = `${parts.year}-${parts.month}-${parts.day}`, time = `${parts.hour}:${parts.minute}:${parts.second}`;
+    return {name, date, time, sequence:0, at:Date.parse(`${date}T${time}Z`)};
+  }
+  // Interpret explicit date-and-time labels as written, using UTC for arithmetic.
   const legacy = /^R-(\d{1,12})_(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_(?:SVOS|REC)\.wav$/i.exec(name || '');
   const stamped = /^(20\d{2})-(\d{2})-(\d{2})[ T_-](\d{2})[:/._-](\d{2})[:/._-](\d{2})\.(?:wav|mp3|flac|m4a|aac|ogg|opus|webm|mp4)$/i.exec(name || '');
-  if (!legacy && !stamped) throw new Error(`Unsupported secondary filename: ${name}. Expected a name like R-00001_2612022309_REC.WAV or 2026-12-02 23-09-48.mp3.`);
+  if (!legacy && !stamped) throw new Error(`Unsupported secondary filename: ${name}. Expected a name like 1796280496.WAV, R-00001_2612022309_REC.WAV, or 2026-12-02 23-09-48.mp3.`);
   const [, yyyy, mm, dd, hh, min, sec] = stamped || [null, `20${legacy[2]}`, ...legacy.slice(3), '00'];
   const year = Number(yyyy), month = Number(mm), day = Number(dd);
   const at = Date.UTC(year, month - 1, day, Number(hh), Number(min), Number(sec));
@@ -24,7 +36,7 @@ function recorderSource(name) {
 }
 // Used solely to validate metadata written by the superseded clock patch.
 function legacyNorwaySource(raw) {
-  legacyClock ||= new Intl.DateTimeFormat('en-GB', {timeZone:'Europe/Oslo',
+  legacyClock ||= new Intl.DateTimeFormat('en-GB', {timeZone:RECORDER_TIME_ZONE,
     year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   const parts = Object.fromEntries(legacyClock.formatToParts(raw.at - 120 * 60000).map(part => [part.type, part.value]));
   return {name:raw.name, date:`${parts.year}-${parts.month}-${parts.day}`, time:`${parts.hour}:${parts.minute}`, sequence:raw.sequence};
@@ -36,11 +48,14 @@ export function secondarySource(name) {
 export function sortSecondaryFiles(files) {
   if (!files?.length || files.length > MAX_SECONDARY_FILES) throw new Error(`Choose between 1 and ${MAX_SECONDARY_FILES} secondary audio files.`);
   const seen = new Set();
-  return Array.from(files, file => {
+  const sources = Array.from(files, file => {
     const {at, ...source} = recorderSource(file.name), key = file.name.toLowerCase();
     if (seen.has(key)) throw new Error(`Duplicate secondary file: ${file.name}.`);
-    seen.add(key); return { file, source, at };
-  }).sort((a, b) => a.at - b.at || a.source.sequence - b.source.sequence || a.source.name.localeCompare(b.source.name))
+    seen.add(key); return { file, source, at, epoch:unixStart(file.name) };
+  });
+  // Unix-only batches can order the repeated hour at the end of daylight saving.
+  const order = sources.every(item => Number.isFinite(item.epoch)) ? 'epoch' : 'at';
+  return sources.sort((a, b) => a[order] - b[order] || a.source.sequence - b.source.sequence || a.source.name.localeCompare(b.source.name))
     .map(({file, source}) => ({file, source}));
 }
 
@@ -189,11 +204,19 @@ export function renderSecondary(result, map, renderSpeakers) {
   }
   if (!tokens.length && result.text?.trim()) throw new Error('Soniox did not return timestamps needed to divide the secondary transcript.');
   const retained = new Set(map.ranges.map(([, , source]) => source));
-  const epochs = map.sources.map(source => Date.parse(`${source.date}T${source.time}Z`));
-  const segments = map.ranges.filter(range => range.length === 4).map(([start, length, source, sourceStart]) =>
-    [start, length, epochs[source] + sourceStart * 1000 / map.sampleRate]);
-  const timing = segments.length ? { sampleRate:map.sampleRate, timeZone:'UTC', segments } : null;
+  const timelines = map.sources.map(source => {
+    const unix = unixStart(source.name);
+    const timestamped = Number.isFinite(unix);
+    return { sampleRate:map.sampleRate, timeZone:timestamped ? RECORDER_TIME_ZONE : 'UTC', segments:[],
+      epoch:timestamped ? unix : Date.parse(`${source.date}T${source.time}Z`) };
+  });
+  for (const [start, length, source, sourceStart] of map.ranges) {
+    if (sourceStart === undefined) continue;
+    const timeline = timelines[source];
+    timeline.segments.push([start, length, timeline.epoch + sourceStart * 1000 / map.sampleRate]);
+  }
   return [secondaryNames(map).transcript, ...map.sources.map((source, index) => {
+    const timing = timelines[index].segments.length ? timelines[index] : null;
     const text = renderSpeakers({tokens:groups[index]}, true, timing);
     return `${source.date} ${source.time} — ${source.name}\n\n${text || (retained.has(index) ? '[No transcription returned.]' : '[No speech detected.]')}`;
   })].join('\n\n');
