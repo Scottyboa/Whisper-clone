@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wavBlob } from '../js/audio.mjs';
 import { mergeSecondaryRecordings } from '../js/secondary-recordings.mjs';
-import { secondarySource, sortSecondaryFiles, secondaryNames, readSecondary, retainedSecondary, renderSecondary, attachSecondary, validateSecondary } from '../js/secondary-sections.mjs';
+import { secondarySource, sortSecondaryFiles, secondaryNames, readSecondary, retainedSecondary, renderSecondary, secondaryClips, attachSecondary, validateSecondary } from '../js/secondary-sections.mjs';
 import { prepareAudio } from '../js/audio-import.mjs';
 import { renderTranscript, transcribeFile } from '../js/soniox.mjs';
 import { createManualVADSession, cancelManualVAD } from '../js/manual-vad.mjs';
@@ -37,7 +37,7 @@ test('merge uses one session, skips silent audio, preserves PCM and keeps all da
   const parsed=await readSecondary(result.file),view=new DataView(await parsed.file.arrayBuffer());
   assert.equal(parsed.file.size,64044);assert.equal(view.getInt16(44,true),1000);assert.equal(view.getInt16(32044,true),3000);
   assert.deepEqual(parsed.secondary.ranges,[[0,16000,0],[16000,16000,2]]);
-  const text=renderSecondary({tokens:[{text:'First',start_ms:0,speaker:1},{text:'Last',start_ms:1000,speaker:1}]},parsed.secondary,renderTranscript);
+  const text=renderSecondary(parsed.secondary,['Speaker 1: First',undefined,'Speaker 1: Last']);
   assert.match(text,/^secondary rec - .*_VAD-0m2s\.txt/);
   assert.ok(text.indexOf('15:09 —')<text.indexOf('15:11 —'));assert.ok(text.indexOf('15:11 —')<text.indexOf('17:19 —'));
   assert.match(text,/15:11[^]*\[No speech detected\.\]/);assert.equal(text.match(/Speaker 1:/g).length,2);
@@ -75,24 +75,56 @@ test('metadata validation rejects malformed ranges and changed filename dates',a
   await assert.rejects(readSecondary(new File([buffer],'broken.wav')),/Invalid secondary/);
 });
 
-test('Soniox uploads one clean merged WAV with speakers forced on, renders each original file and cleans up',async()=>{
-  const runner=session(),merged=await mergeSecondaryRecordings([source(names[2]),source(names[0])],()=>{},runner.create);
-  const original=globalThis.fetch,uploads=[],jobs=[],deletes=[],contexts=[];
+test('Soniox uploads each non-silent source separately, then returns one ordered transcript',async()=>{
+  const runner=session({silent:[names[1]]});
+  const merged=await mergeSecondaryRecordings([source(names[2],3000),source(names[1]),source(names[0],1000)],()=>{},runner.create);
+  const original=globalThis.fetch,uploads=[],jobs=[],deletes=[],outputs=[];
   globalThis.fetch=async(url,options={})=>{
     let result={};
-    if (url.endsWith('/files')&&options.method==='POST'){uploads.push(options.body.get('file'));result={id:'file'};}
-    else if (url.endsWith('/transcriptions')&&options.method==='POST'){jobs.push(JSON.parse(options.body));result={id:'job'};}
-    else if (url.endsWith('/transcript'))result={tokens:[{text:'Hello',speaker:1,start_ms:0},{text:'There',speaker:2,start_ms:1000}]};
+    if (url.endsWith('/files')&&options.method==='POST'){
+      assert.equal(deletes.length,uploads.length*2,'previous job is cleaned up before the next upload');
+      uploads.push(options.body.get('file'));result={id:`file-${uploads.length}`};
+    }
+    else if (url.endsWith('/transcriptions')&&options.method==='POST'){jobs.push(JSON.parse(options.body));result={id:`job-${jobs.length}`};}
+    else if (url.endsWith('/transcript'))result=jobs.length===1
+      ? {tokens:[{text:'Hello',speaker:1,start_ms:0}]} : {text:'There, with no token timestamps'};
     else if (options.method==='DELETE')deletes.push(url);
     else result={status:'completed'};
     return new Response(JSON.stringify(result));
   };
   try {
-    const text=await transcribeFile(merged.file,'test',false,(status,text,error,context)=>{if(context)contexts.push(context);});
-    assert.equal(uploads.length,1);assert.equal(uploads[0].size,64044);assert.equal(jobs.length,1);assert.equal(jobs[0].enable_speaker_diarization,true);
-    assert.equal(await readSecondary(uploads[0]),null);assert.equal(deletes.length,2);
-    assert.match(text,/15:09[^]*Speaker 1: Hello[^]*17:19[^]*Speaker 2: There/);
-    assert.equal(contexts[0].filename,secondaryNames(merged.secondary).transcript);
+    const text=await transcribeFile(merged.file,'test',false,(status,transcript,error,context)=>{
+      if(transcript !== undefined) outputs.push({transcript,context});
+    });
+    assert.deepEqual(uploads.map(file=>file.name),[names[0],names[2]].map(name=>name.replace('.WAV','.wav')));
+    assert.equal(jobs.length,2);assert.ok(jobs.every(job=>job.enable_speaker_diarization));
+    for (const [index,file] of uploads.entries()) {
+      assert.equal(file.size,32044);assert.equal(await readSecondary(file),null);
+      assert.equal(new DataView(await file.arrayBuffer()).getInt16(44,true),index===0 ? 1000 : 3000);
+    }
+    assert.equal(deletes.length,4);
+    assert.match(text,/15:09[^]*Speaker 1: Hello[^]*15:11[^]*\[No speech detected\.\][^]*17:19[^]*There, with no token timestamps/);
+    assert.deepEqual(outputs,[{transcript:text,context:{filename:secondaryNames(merged.secondary).transcript}}]);
+  } finally {globalThis.fetch=original;}
+});
+
+test('a failed source prevents publishing a partial transcript and names the failed source', async()=>{
+  const merged=await mergeSecondaryRecordings(names.map(name=>source(name)),()=>{},session().create);
+  const original=globalThis.fetch, uploads=[], deletes=[];
+  globalThis.fetch=async(url,options={})=>{
+    if (url.endsWith('/files') && options.method==='POST') {
+      uploads.push(options.body.get('file').name);
+      return uploads.length===2 ? new Response(null,{status:500}) : Response.json({id:'file'});
+    }
+    if (url.endsWith('/transcriptions') && options.method==='POST') return Response.json({id:'job'});
+    if (url.endsWith('/transcript')) return Response.json({text:'First result'});
+    if (options.method==='DELETE') deletes.push(url);
+    return Response.json({status:'completed'});
+  };
+  try {
+    await assert.rejects(transcribeFile(merged.file,'test',true,(_status,text)=>assert.equal(text,undefined)), /2\/3.*R-00041.*500/);
+    assert.equal(uploads.length,2);
+    assert.equal(deletes.length,2);
   } finally {globalThis.fetch=original;}
 });
 
@@ -111,14 +143,6 @@ test('a shared manual VAD session reuses one worker and page close cancels its c
   } finally {runner?.close();globalThis.Worker=original;}
 });
 
-test('provider text without usable token timestamps fails instead of assigning all text to an invented section',async()=>{
-  const runner=session(),merged=await mergeSecondaryRecordings([source(names[0])],()=>{},runner.create);
-  assert.throws(()=>renderSecondary({text:'No token timing'},merged.secondary,renderTranscript),/timestamps/);
-  assert.throws(()=>renderSecondary({tokens:[{text:'No timestamp'}]},merged.secondary,renderTranscript),/timestamps/);
-  assert.throws(()=>renderSecondary({tokens:[{text:'Too late',start_ms:1001}]},merged.secondary,renderTranscript),/outside/);
-});
-
-
 test('REC and SVOS files merge together in filename order with unadjusted titles and source headings',async()=>{
   const rec='R-00059_2610252019_REC.WAV',runner=session();
   assert.deepEqual(secondarySource(rec),{name:rec,date:'2026-10-25',time:'20:19',sequence:59});
@@ -127,7 +151,7 @@ test('REC and SVOS files merge together in filename order with unadjusted titles
   assert.deepEqual(runner.calls,[names[0],names[2],rec]);
   assert.equal(merged.file.name,'secondary rec - 2026-10-25_15-09-00_to_20-19-00_(0m3s).wav');
   const prepared=await readSecondary(merged.file);assert.equal(prepared.secondary.version,3);
-  const text=renderSecondary({tokens:[{text:'First',start_ms:0,speaker:1},{text:'Middle',start_ms:1000,speaker:2},{text:'REC clip',start_ms:2000,speaker:1}]},prepared.secondary,renderTranscript);
+  const text=renderSecondary(prepared.secondary,['Speaker 1: First','Speaker 2: Middle','Speaker 1: REC clip']);
   assert.match(text,/15:09[^]*Speaker 1: First[^]*17:19[^]*Speaker 2: Middle[^]*20:19 — R-00059_2610252019_REC.WAV[^]*Speaker 1: REC clip/);
   assert.match(secondaryNames(prepared.secondary).transcript,/_20-19-00-000_VAD-0m3s\.txt$/);
 });
@@ -157,12 +181,14 @@ test('mixed recordings keep original speaker clocks through WAV download and a s
   }));
   assert.deepEqual(calls,[[legacy,false],[mp3,true]]);
   assert.equal(merged.file.name,'secondary rec - 2026-12-02_23-09-00_to_23-09-48_(0m3s).wav');
-  const {secondary}=await readSecondary(merged.file);
+  const {file,secondary}=await readSecondary(merged.file);
   assert.equal(secondary.version,4);
   assert.deepEqual(secondary.ranges,[[0,16000,0],[16000,16000,1,32000],[32000,16000,1,192000]]);
-  const text=renderSecondary({tokens:[
-    {start_ms:0,speaker:1,text:'Legacy'},{start_ms:1000,speaker:1,text:'First'},{start_ms:2000,speaker:2,text:'Second'},
-  ]},secondary,renderTranscript);
+  const clips = await secondaryClips(file,secondary);
+  const text = renderSecondary(secondary,[
+    renderTranscript({tokens:[{start_ms:0,speaker:1,text:'Legacy'}]},true,clips[0].timing),
+    renderTranscript({tokens:[{start_ms:0,speaker:1,text:'First'},{start_ms:1000,speaker:2,text:'Second'}]},true,clips[1].timing),
+  ]);
   assert.match(text,/23:09 — R-[^]*\n\nSpeaker 1: Legacy/);
   assert.match(text,/23:09:48 — 2026-12-02 23-09-48.mp3[^]*\(23:09:50\) Speaker 1: First[^]*\(23:10:00\) Speaker 2: Second/);
   const trimmed=retainedSecondary(secondary,[[24000,20000]],20000);
@@ -202,12 +228,14 @@ test('Unix WAV crop offsets and VAD gaps survive download and reimport, includin
     close(){},
   }), crop);
   const clean = await readSecondary(merged.file);
-  const {secondary} = await prepareAudio(await vadDownloadFile(clean));
+  const {file,secondary} = await prepareAudio(await vadDownloadFile(clean));
   assert.equal(secondary.version,4);
   assert.deepEqual(secondary.ranges,[[0,16000,0,96000],[16000,16000,0,240000]]);
-  const text = renderSecondary({tokens:[
+  const [clip] = await secondaryClips(file,secondary);
+  const section = renderTranscript({tokens:[
     {start_ms:0,speaker:1,text:'Before'},
     {start_ms:1000,speaker:2,text:'After'},
-  ]},secondary,renderTranscript);
+  ]},true,clip.timing);
+  const text = renderSecondary(secondary,[section]);
   assert.match(text,/02:59:50 — [0-9]+\.WAV\n\n\(02:59:56\) Speaker 1: Before\n\n\(02:00:05\) Speaker 2: After/);
 });

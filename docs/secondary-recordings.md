@@ -67,7 +67,7 @@ worker/model is reused for the batch, with its frame and model state reset
 between files. Standard WAV formats are decoded in bounded chunks and converted
 to retained PCM16 at the source sample rate and channel count. MP3 uses the browser audio decoder at the rate indicated by the MP3 header when available. A batch containing different sample rates or channel counts merges into one 16 kHz mono WAV. Processing is sequential, and Blob slices
 are combined without copying all retained PCM into another full-length array.
-A decoding/VAD failure stops the batch before any partial provider request.
+A decoding or VAD failure stops the batch before any Soniox request.
 The worker is released on success, error or page close.
 
 The downloaded WAV starts with `secondary rec - ` and uses the usual recording
@@ -78,18 +78,18 @@ The parenthesized duration is the merged retained audio duration, rounded with
 the app's existing duration formatter. Both dates appear when crossing midnight.
 Silence between clips is not reinserted. Original files are not modified.
 
-In either transcription mode, the app submits the merged speech to Soniox once, with speaker diarization on
-and no redundant VAD pass. Transcript tokens are assigned to their original
-source sections by their sample offsets in the merged audio. Speaker paragraphs
-restart at every source boundary, even if the speaker label is unchanged.
-Sections show the filename date and time alongside the original filename.
-For Unix and date-and-time filenames, speaker timestamps add back the audio positions
-removed by Silero to the filename start time. If the recorder had already
-removed silence before creating the file, that missing time cannot be inferred. The merge confirmation, WAV name, TXT title,
-section headings and Drive export name all use those original labels. A source
-with no detected speech gets an explicit marker; an entirely silent batch produces no WAV or
-provider job. If Soniox returns text without usable timestamps, grouping fails
-visibly rather than assigning text to an invented source section.
+In either transcription mode, the app runs VAD on all selected files, then
+submits the retained audio for each source to Soniox in order, with speaker
+diarization on. Each request uses that source's portion of the combined WAV.
+The app appends the returned text into one transcript after all requests
+succeed. Each section shows the date, time and original filename. Speaker
+numbers are assigned independently per file and can refer to different
+speakers in different sections. For Unix and date-and-time filenames, speaker
+timestamps add back the audio positions removed by Silero. Silence already
+removed by the recorder is unavailable. A source without detected speech gets
+a section marker and needs no Soniox request. If a Soniox request fails, the
+app reports the source filename and keeps the combined WAV selected for retry.
+An entirely silent batch produces no WAV or provider job.
 
 The transcript's first line is its title in the existing full-interval/VAD TXT
 format, prefixed `secondary rec - `. EX.Drive keeps that filename when saving to
@@ -133,6 +133,6 @@ to OneDrive when automatic export is explicitly selected (or via EX.Drive).
 
 Run `node --test tests/*.test.mjs`. Set WHISPER_TEST_CHROME to Chromium to include
 the real worker/model browser checks. They use synthetic speech and a mocked
-Soniox service, validating a single upload, real WAV playback, the silent source
+Soniox service, validating per-source uploads, real WAV playback, the silent source
 section, the filename interval, model reuse and metadata after a fresh VAD pass.
 

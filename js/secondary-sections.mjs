@@ -1,4 +1,4 @@
-import { duration } from './audio.mjs?v=20261203-native-rate';
+import { duration, wavBlob } from './audio.mjs?v=20261203-native-rate';
 
 import { validSampleRate } from './wav-timing.mjs?v=20261203-native-rate';
 import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
@@ -183,41 +183,40 @@ export async function readSecondary(file) {
   return {file:new File([head, payload], secondaryNames(map).wav, {type:'audio/wav'}), secondary:map};
 }
 
-export function renderSecondary(result, map, renderSpeakers) {
-  const groups = map.sources.map(() => []), tokens = Array.isArray(result.tokens) ? result.tokens : [];
-  const ends = map.ranges.map(([start, length]) => start + length);
-  let previous = null;
-  for (const token of tokens) {
-    if (!token.text) continue;
-    let source = previous;
-    if (Number.isFinite(token.start_ms) && token.start_ms >= 0) {
-      const sample = token.start_ms * map.sampleRate / 1000;
-      let lo = 0, hi = ends.length;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (sample < ends[mid]) hi = mid; else lo = mid + 1; }
-      if (lo === ends.length) {
-        if (token.text.trim()) throw new Error('Soniox returned a token outside the merged recording.');
-      } else source = map.ranges[lo][2];
+// Each source occupies one contiguous span of the merged PCM. Make a clean
+// WAV for Soniox and express the timing ranges relative to that source's audio.
+export async function secondaryClips(file, map) {
+  const format = await wavFormat(file);
+  if (!format || format.encoding !== 1 || format.bits !== 16 || format.sampleRate !== map.sampleRate)
+    throw new Error('Unsupported secondary WAV format.');
+  const groups = map.sources.map(() => []);
+  for (const range of map.ranges) groups[range[2]].push(range);
+  return map.sources.map((source, index) => {
+    const ranges = groups[index];
+    if (!ranges.length) return {source, file:null, timing:null};
+    const start = ranges[0][0];
+    const [last, length] = ranges.at(-1);
+    const pcm = file.slice(format.start + start * format.align, format.start + (last + length) * format.align);
+    const blob = wavBlob([pcm], null, format);
+    let timing = null;
+    if (ranges[0].length === 4) {
+      const unix = unixStart(source.name);
+      const timestamped = Number.isFinite(unix);
+      const epoch = timestamped ? unix : Date.parse(`${source.date}T${source.time}Z`);
+      timing = {
+        sampleRate:format.sampleRate,
+        timeZone:timestamped ? RECORDER_TIME_ZONE : 'UTC',
+        segments:ranges.map(([offset, size, , sourceStart]) =>
+          [offset - start, size, epoch + sourceStart * 1000 / format.sampleRate]),
+      };
     }
-    if (source === null && token.text.trim()) throw new Error('Soniox did not return timestamps needed to divide the secondary transcript.');
-    if (source !== null) groups[source].push(token);
-    previous = source;
-  }
-  if (!tokens.length && result.text?.trim()) throw new Error('Soniox did not return timestamps needed to divide the secondary transcript.');
-  const retained = new Set(map.ranges.map(([, , source]) => source));
-  const timelines = map.sources.map(source => {
-    const unix = unixStart(source.name);
-    const timestamped = Number.isFinite(unix);
-    return { sampleRate:map.sampleRate, timeZone:timestamped ? RECORDER_TIME_ZONE : 'UTC', segments:[],
-      epoch:timestamped ? unix : Date.parse(`${source.date}T${source.time}Z`) };
+    const name = source.name.replace(/\.[^.]+$/, '.wav');
+    return {source, file:new File([blob], name, {type:'audio/wav'}), timing};
   });
-  for (const [start, length, source, sourceStart] of map.ranges) {
-    if (sourceStart === undefined) continue;
-    const timeline = timelines[source];
-    timeline.segments.push([start, length, timeline.epoch + sourceStart * 1000 / map.sampleRate]);
-  }
-  return [secondaryNames(map).transcript, ...map.sources.map((source, index) => {
-    const timing = timelines[index].segments.length ? timelines[index] : null;
-    const text = renderSpeakers({tokens:groups[index]}, true, timing);
-    return `${source.date} ${source.time} — ${source.name}\n\n${text || (retained.has(index) ? '[No transcription returned.]' : '[No speech detected.]')}`;
-  })].join('\n\n');
+}
+
+export function renderSecondary(map, texts) {
+  return [secondaryNames(map).transcript, ...map.sources.map((source, index) =>
+    `${source.date} ${source.time} — ${source.name}\n\n${texts[index] ?? '[No speech detected.]'}`
+  )].join('\n\n');
 }

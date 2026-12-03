@@ -1,7 +1,7 @@
-import { renderSecondary, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary-epoch';
+import { renderSecondary, secondaryClips, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary-per-file';
 import { clockLabel } from './wav-timing.mjs?v=20261203-native-rate';
-import { prepareAudio } from './audio-import.mjs?v=20261203-secondary-epoch';
-import { prepareManualAudio } from './manual-vad.mjs?v=20261203-secondary-epoch';
+import { prepareAudio } from './audio-import.mjs?v=20261203-secondary-per-file';
+import { prepareManualAudio } from './manual-vad.mjs?v=20261203-secondary-per-file';
 import { CONFIG } from './config.mjs';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
 
@@ -27,7 +27,8 @@ export function renderTranscript(result, speakers, timing = null) {
 }
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-export async function transcribeFile(file, apiKey, speakers, onStatus = () => {}, { manualVAD = false, enhancement = false, signal } = {}) {
+const CLEANUP_WARNING = 'Provider cleanup failed. Remove this upload from your Soniox account.';
+async function transcribeAudio(file, apiKey, speakers, onStatus, onResult, signal) {
   let fileId, transcriptionId;
   const request = async (path, options = {}) => {
     const response = await fetch(`${CONFIG.sonioxBase}/${path}`, {
@@ -50,41 +51,72 @@ export async function transcribeFile(file, apiKey, speakers, onStatus = () => {}
   };
   let cleanupOK = true;
   try {
-    onStatus('Preparing audio…');
-    let prepared = manualVAD ? await prepareManualAudio(file, onStatus) :
-      await prepareAudio(file, value => onStatus(`Preparing audio… ${Math.round(value * 100)}%`));
-    if (prepared.empty) throw new Error(manualVAD ? 'No speech detected.' : 'This recording contains no retained speech.');
-    if (enhancement) prepared = {...prepared,file:await enhanceAudioFile(prepared.file, onStatus, {signal})};
+    signal?.throwIfAborted();
     onStatus('Uploading…');
-    const form = new FormData(); form.append('file', prepared.file, prepared.file.name || file.name);
+    const form = new FormData(); form.append('file', file, file.name);
     const upload = await (await request('files', { method: 'POST', body: form })).json();
     fileId = upload.id;
     if (!fileId) throw new Error('Soniox did not return a file ID.');
+    signal?.throwIfAborted();
     const job = await (await request('transcriptions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       model: CONFIG.sonioxModel, file_id: fileId,
-      enable_speaker_diarization: !!speakers || !!prepared.secondary, enable_language_identification: true,
+      enable_speaker_diarization: !!speakers, enable_language_identification: true,
     }) })).json();
     transcriptionId = job.id;
     if (!transcriptionId) throw new Error('Soniox did not return a transcription ID.');
     onStatus('Transcribing…');
     const deadline = Date.now() + 60 * 60 * 1000;
     while (true) {
+      signal?.throwIfAborted();
       const state = await (await request(`transcriptions/${encodeURIComponent(transcriptionId)}`)).json();
       if (state.status === 'completed') break;
       if (state.status === 'error') throw new Error('Soniox could not transcribe this file.');
       if (Date.now() > deadline) throw new Error('Transcription timed out.');
       await wait(2000);
     }
+    signal?.throwIfAborted();
     const result = await (await request(`transcriptions/${encodeURIComponent(transcriptionId)}/transcript`)).json();
-    const text = prepared.secondary ? renderSecondary(result, prepared.secondary, renderTranscript) : renderTranscript(result, speakers, prepared.timing);
-    // Display the result before deleting provider resources.
-    onStatus('Cleaning up…', text, false, prepared.secondary ? {filename:secondaryNames(prepared.secondary).transcript} : null);
-    return text;
+    return onResult(result);
   } finally {
     if (transcriptionId) cleanupOK = await cleanup(`transcriptions/${encodeURIComponent(transcriptionId)}`) && cleanupOK;
     if (fileId) cleanupOK = await cleanup(`files/${encodeURIComponent(fileId)}`) && cleanupOK;
-    if (!cleanupOK) onStatus('Provider cleanup failed. Remove this upload from your Soniox account.', undefined, true);
-    apiKey = '';
+    if (!cleanupOK) onStatus(CLEANUP_WARNING, true);
   }
 }
 
+export async function transcribeFile(file, apiKey, speakers, onStatus = () => {}, { manualVAD = false, enhancement = false, signal } = {}) {
+  onStatus('Preparing audio…');
+  let prepared = manualVAD ? await prepareManualAudio(file, onStatus) :
+    await prepareAudio(file, value => onStatus(`Preparing audio… ${Math.round(value * 100)}%`));
+  if (prepared.empty) throw new Error(manualVAD ? 'No speech detected.' : 'This recording contains no retained speech.');
+  if (enhancement) prepared = {...prepared,file:await enhanceAudioFile(prepared.file, onStatus, {signal})};
+  if (!prepared.secondary) {
+    return transcribeAudio(prepared.file, apiKey, speakers, (status, error) => onStatus(status, undefined, error), result => {
+      const text = renderTranscript(result, speakers, prepared.timing);
+      onStatus('Cleaning up…', text, false, null);
+      return text;
+    }, signal);
+  }
+
+  const clips = await secondaryClips(prepared.file, prepared.secondary), texts = [];
+  let cleanupFailed = false;
+  try {
+    for (const [index, clip] of clips.entries()) {
+      if (!clip.file) continue;
+      const prefix = `Secondary rec ${index + 1}/${clips.length} · ${clip.source.name}`;
+      try {
+        texts[index] = await transcribeAudio(clip.file, apiKey, true, (status, error) => {
+          if (error) cleanupFailed = true;
+          else onStatus(`${prefix} · ${status}`);
+        }, result => renderTranscript(result, true, clip.timing) || '[No transcription returned.]', signal);
+      } catch (error) {
+        throw new Error(`${prefix} · ${error.message}`, {cause:error});
+      }
+    }
+    const text = renderSecondary(prepared.secondary, texts);
+    onStatus('Secondary recordings transcribed.', text, false, {filename:secondaryNames(prepared.secondary).transcript});
+    return text;
+  } finally {
+    if (cleanupFailed) onStatus(CLEANUP_WARNING, undefined, true);
+  }
+}

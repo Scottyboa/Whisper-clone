@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { secondarySource, sortSecondaryFiles, validateSecondary, readSecondary, attachSecondary, retainedSecondary, secondaryNames, renderSecondary } from '../js/secondary-sections.mjs';
 import { wavBlob } from '../js/audio.mjs';
-import { renderTranscript } from '../js/soniox.mjs';
 
 const clock = (stamp,ending='SVOS') => {const source=secondarySource(`R-00001_${stamp}_${ending}.WAV`);return `${source.date} ${source.time}`;};
 
@@ -58,7 +57,7 @@ test('both old secondary metadata versions restore raw filename labels without c
     const again=await readSecondary(saved);assert.equal(again.secondary.sources[0].time,'15:00');
     const trimmed=retainedSecondary(again.secondary,[[0,8000]],8000);assert.equal(trimmed.sources[0].time,'15:00');
     const names=secondaryNames(trimmed);assert.match(names.wav,/2026-10-25_15-00-00_to_15-00-00/);assert.match(names.transcript,/_15-00-00-000/);
-    const text=renderSecondary({tokens:[{text:'Example',start_ms:0,speaker:1}]},trimmed,renderTranscript);
+    const text=renderSecondary(trimmed,['Speaker 1: Example']);
     assert.match(text,/2026-10-25 15:00 — R-00001_2610251500_SVOS.WAV/);assert.match(text,/Speaker 1: Example/);
   }
 });

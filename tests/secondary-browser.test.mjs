@@ -42,12 +42,13 @@ test('Chrome Secondary rec supports three output modes, sectioned transcription 
           window.fetch=async(url,options={})=>{
             if(!String(url).includes('soniox.com'))return nativeFetch(url,options);
             let result={};
-            if(String(url).endsWith('/files')&&options.method==='POST'){window.testPayloads.push(options.body.get('file'));result={id:'file'}}
-            else if(String(url).endsWith('/transcriptions')&&options.method==='POST'){window.testJobs.push(JSON.parse(options.body));result={id:'job'}}
+            if(String(url).endsWith('/files')&&options.method==='POST'){window.testPayloads.push(options.body.get('file'));result={id:'file-'+window.testPayloads.length}}
+            else if(String(url).endsWith('/transcriptions')&&options.method==='POST'){window.testJobs.push(JSON.parse(options.body));result={id:'job-'+window.testJobs.length}}
             else if(String(url).endsWith('/transcript')){
-              const {readSecondary}=await import('./js/secondary-sections.mjs?v=20261203-secondary4');
-              const saved=await readSecondary(window.testDownloads[0]);
-              result={tokens:[{text:'First clip speech',speaker:1,start_ms:0},{text:'Last clip speech',speaker:2,start_ms:saved.secondary.ranges.find(range=>range[2]===2)[0]/16}]};
+              const job=window.testJobs[Number(String(url).split('/').at(-2).slice(4))-1];
+              const upload=window.testPayloads[Number(job.file_id.slice(5))-1];
+              const first=upload.name.startsWith('R-');
+              result={tokens:[{text:first?'First clip speech':'Last clip speech',speaker:first?1:2,start_ms:0}]};
             }else if(options.method==='DELETE')window.testDeletes.push(String(url));
             else result={status:'completed'};
             return new Response(JSON.stringify(result));
@@ -82,7 +83,7 @@ test('Chrome Secondary rec supports three output modes, sectioned transcription 
     await evaluate("document.getElementById('secondaryApply').click()");
     for(let i=0;i<600&&!await evaluate("document.getElementById('transcript').value.includes('Last clip speech')&&!document.getElementById('secondaryRec').disabled");i++)await delay(40);
     const state=await evaluate(`({text:document.getElementById('transcript').value,status:document.getElementById('message').textContent,downloads:window.testDownloads.length,uploads:window.testPayloads.length,jobs:window.testJobs,speakers:document.getElementById('speakers').checked,deletes:window.testDeletes.length,drive:window.testDriveUploads.length,confirmation:document.getElementById('secondarySummary').textContent})`);
-    assert.equal(state.uploads,1,state.status);assert.equal(state.downloads,1);assert.equal(state.jobs.length,1);assert.equal(state.jobs[0].enable_speaker_diarization,true);assert.equal(state.speakers,true);assert.equal(state.deletes,2);assert.equal(state.drive,0);
+    assert.equal(state.uploads,2,state.status);assert.equal(state.downloads,1);assert.equal(state.jobs.length,2);assert.ok(state.jobs.every(job=>job.enable_speaker_diarization));assert.equal(state.speakers,true);assert.equal(state.deletes,4);assert.equal(state.drive,0);
     assert.match(state.text,/^secondary rec - 2026-10-25_15-09-00-000_to_2026-10-25_20-19-48-000_VAD-/);
     assert.match(state.text,/15:09[^]*Speaker 1: First clip speech[^]*15:11[^]*\[No speech detected\.\][^]*20:19:48[^]*\(20:19:(?:49|5\d)\) Speaker 2: Last clip speech/);
     assert.match(state.confirmation,/Merge 3 secondary audio files from 2026-10-25 15:09 to 2026-10-25 20:19:48/);assert.equal(modelLoads,1,'one model load must serve the whole batch');
@@ -91,25 +92,26 @@ test('Chrome Secondary rec supports three output modes, sectioned transcription 
     const check=await evaluate(`(async()=>{
       const {prepareAudio}=await import('./js/audio-import.mjs?v=20261203-secondary4');
       const parsed=await prepareAudio(window.testDownloads[0]);
-      const a=new Uint8Array(await parsed.file.arrayBuffer()),b=new Uint8Array(await window.testPayloads[0].arrayBuffer());
+      const a=new Uint8Array(await parsed.file.slice(44).arrayBuffer());
+      const b=new Uint8Array(await new Blob(window.testPayloads.map(file=>file.slice(44))).arrayBuffer());
       const context=new OfflineAudioContext(1,1,16000),decoded=await context.decodeAudioData(await window.testDownloads[0].arrayBuffer());
       return {same:a.length===b.length&&a.every((v,i)=>v===b[i]),duration:decoded.duration,ranges:parsed.secondary.ranges.length,channels:decoded.numberOfChannels};
     })()`);
     assert.equal(check.same,true);assert.ok(check.ranges>=2);assert.equal(check.channels,1);assert.ok(check.duration>5&&check.duration<20);
     await evaluate("document.getElementById('secondaryFiles').dispatchEvent(new Event('change'));document.getElementById('secondaryClose').click()");
-    assert.equal(await evaluate('window.testPayloads.length'),1);assert.equal(modelLoads,1);
+    assert.equal(await evaluate('window.testPayloads.length'),2);assert.equal(modelLoads,1);
     // The other mode must use the same real VAD/STT pipeline, without another
     // Blob URL or browser download, and no duplicate provider job.
     await evaluate("document.getElementById('secondaryFiles').dispatchEvent(new Event('change'));document.getElementById('secondaryTranscribeOnly').click()");
     assert.deepEqual(await evaluate(`({only:document.getElementById('secondaryTranscribeOnly').checked,download:document.getElementById('secondaryWithDownload').checked})`),{only:true,download:false});
     await evaluate("document.getElementById('secondaryApply').click()");
-    for(let i=0;i<600&&!await evaluate("window.testPayloads.length===2&&!document.getElementById('secondaryRec').disabled");i++)await delay(40);
+    for(let i=0;i<600&&!await evaluate("window.testPayloads.length===4&&!document.getElementById('secondaryRec').disabled");i++)await delay(40);
     const second=await evaluate(`({uploads:window.testPayloads.length,jobs:window.testJobs.length,downloads:window.testDownloads.length,drive:window.testDriveUploads.length,deletes:window.testDeletes.length,text:document.getElementById('transcript').value})`);
-    assert.equal(second.uploads,2);assert.equal(second.jobs,2);assert.equal(second.downloads,1);assert.equal(second.drive,0);assert.equal(second.deletes,4);
+    assert.equal(second.uploads,4);assert.equal(second.jobs,4);assert.equal(second.downloads,1);assert.equal(second.drive,0);assert.equal(second.deletes,8);
     assert.match(second.text,/15:09[^]*First clip speech[^]*20:19[^]*Last clip speech/);assert.equal(modelLoads,2);
     assert.equal((await readdir(downloads)).filter(name=>name.endsWith('.wav')).length,1);
     // Opt in for a later batch and choose only translations. The finished TXT
-    // keeps its title; no audio is uploaded and previous batches remain local.
+    // keeps its title; Drive receives only the combined text.
     await evaluate(`document.getElementById('secondaryFiles').dispatchEvent(new Event('change'));
       document.getElementById('secondaryTranscribeOnly').click();document.getElementById('secondaryAutoExport').click();
       document.getElementById('secondaryExportOriginal').click();document.getElementById('secondaryExportTemp').click();
@@ -121,7 +123,7 @@ test('Chrome Secondary rec supports three output modes, sectioned transcription 
     assert.deepEqual(exported.uploads[0].options.folders,['translations']);
     assert.equal(exported.uploads[0].options.account.homeAccountId,'fixture-account');assert.equal(exported.uploads[0].options.interactive,false);
     assert.match(exported.uploads[0].options.name,/^secondary rec - .*_VAD-.*\.txt$/);
-    assert.equal(exported.downloads,1);assert.equal(exported.jobs,3);
+    assert.equal(exported.downloads,1);assert.equal(exported.jobs,6);
     // Reimport plus another real Silero pass preserves the source sections.
     const reimport=await evaluate(`(async()=>{
       const {prepareManualAudio}=await import('./js/manual-vad.mjs?v=20261203-secondary4');
@@ -147,7 +149,7 @@ test('Chrome Secondary rec supports three output modes, sectioned transcription 
         auth:window.testDriveAuth.length,textUnchanged:document.getElementById('transcript').value===window.previousSecondaryText,
         speakers:document.getElementById('speakers').checked,sources:parsed.secondary.sources.map(s=>s.time),ranges:parsed.secondary.ranges.length};
     })()`);
-    assert.equal(local.downloads,2);assert.equal(local.jobs,3);assert.equal(local.drive,1);assert.equal(local.auth,1);
+    assert.equal(local.downloads,2);assert.equal(local.jobs,6);assert.equal(local.drive,1);assert.equal(local.auth,1);
     assert.equal(local.textUnchanged,true);assert.equal(local.speakers,false);
     assert.deepEqual(local.sources,['15:09','15:11','20:19:48']);assert.ok(local.ranges>=2);
   }finally{

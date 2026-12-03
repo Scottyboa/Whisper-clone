@@ -9,7 +9,7 @@ import { renderTranscript, transcribeFile } from '../js/soniox.mjs';
 import { enhanceAudioFile } from '../js/audio-enhancement.mjs';
 import { wavBlob, VAD_RULES } from '../js/audio.mjs';
 import { mergeSecondaryRecordings } from '../js/secondary-recordings.mjs';
-import { readSecondary, renderSecondary } from '../js/secondary-sections.mjs';
+import { readSecondary, secondaryClips } from '../js/secondary-sections.mjs';
 
 const sandbox = { self: { ort: {} }, console };
 vm.runInNewContext(readFileSync(new URL('../vendor/vad/bundle.min.js', import.meta.url), 'utf8'), sandbox);
@@ -61,7 +61,8 @@ test('one WAV is cropped before VAD and reimport restores the original speaker c
   const retained = new Int16Array(await parsed.file.slice(44).arrayBuffer());
   assert.equal(Math.max(...retained),11000);
   assert.equal(retained.length,frame * 11);
-  const text=renderSecondary({tokens:[{speaker:1,start_ms:250,text:'Kept speech'}]},parsed.secondary,renderTranscript);
+  const [clip] = await secondaryClips(parsed.file,parsed.secondary);
+  const text=renderTranscript({tokens:[{speaker:1,start_ms:250,text:'Kept speech'}]},true,clip.timing);
   assert.match(text,/\(00:00:00\) Speaker 1: Kept speech/);
   await assert.rejects(mergeSecondaryRecordings([file],()=>{},createSession,{...crop,endFrame:pcm.length+1}),/outside the WAV/);
 });
@@ -209,6 +210,7 @@ test('a stereo 44.1 kHz crop keeps original PCM and maps the speech after the re
   const second = secondary.ranges[1];
   const startMs = (second[0] + 4) * 1000 / rate;
   const expected = new Date(Date.parse('2026-12-02T23:59:59Z') + (second[3] + 4) * 1000 / rate).toISOString().slice(11, 19);
-  const transcript = renderSecondary({tokens:[{text:'Second passage', speaker:1, start_ms:startMs}]}, secondary, renderTranscript);
+  const [clip] = await secondaryClips(file,secondary);
+  const transcript = renderTranscript({tokens:[{text:'Second passage', speaker:1, start_ms:startMs}]},true,clip.timing);
   assert.ok(transcript.includes(`(${expected}) Speaker 1: Second passage`));
 });

@@ -627,7 +627,7 @@ test('manual Drive export keeps the secondary transcript filename and normal tra
 });
 
 
-test('Secondary rec transcription-only mode merges and transcribes once with no WAV download',async()=>{
+test('Secondary rec transcription-only mode queues the batch without a WAV download',async()=>{
   let merges=0;const h=harness({secondaryMerge:async(files,status)=>{merges++;return realMerge(files,status,()=>({prepare:async file=>({file,timing:null}),close(){}}));}});
   h.el('secondaryFiles').files=secondarySources();await selectSecondary(h,{download:false});
   for(let i=0;i<100&&!h.transcriptions.length;i++)await tick();
@@ -664,6 +664,44 @@ test('Secondary rec exports the completed named TXT only to selected destination
     assert.match(options.name,/^secondary rec - 2026-10-25_15-09-00-000_to_2026-10-25_17-19-00-000_VAD-0m2s\.txt$/);
     assert.deepEqual(Array.from(options.folders),folders);assert.equal(options.account,account);assert.equal(options.interactive,false);
     assert.match(h.el('driveMessage').textContent,/Saved secondary rec/);
+  }
+});
+
+test('Secondary rec downloads one merged WAV and exports once after both Soniox jobs finish', async()=>{
+  const h=harness({transcribe:realTranscribe}), original=globalThis.fetch;
+  const pending=deferred(), secondStarted=deferred(), audioUploads=[];
+  let jobs=0;
+  globalThis.fetch=async(url,options={})=>{
+    if (url.endsWith('/files') && options.method==='POST') {
+      audioUploads.push(options.body.get('file'));
+      return Response.json({id:`file-${audioUploads.length}`});
+    }
+    if (url.endsWith('/transcriptions') && options.method==='POST') return Response.json({id:`job-${++jobs}`});
+    if (url.endsWith('/job-1/transcript')) return Response.json({text:'First recording'});
+    if (url.endsWith('/job-2/transcript')) {
+      secondStarted.resolve();
+      await pending.promise;
+      return Response.json({text:'Second recording'});
+    }
+    return Response.json({status:'completed'});
+  };
+  try {
+    h.el('transcript').value='Previous text';
+    h.el('secondaryFiles').files=secondarySources();
+    await selectSecondary(h,{download:true,exportFolders:['temp']});
+    await secondStarted.promise;
+    assert.equal(h.el('transcript').value,'Previous text');
+    assert.equal(h.uploads.length,0);
+    assert.equal(h.downloads.length,1);
+    assert.equal(audioUploads.length,2);
+    pending.resolve();await finishSecondary(h);
+    assert.equal(h.uploads.length,1);
+    assert.equal(h.el('transcript').value,h.uploads[0].text);
+    assert.match(h.uploads[0].text,/15:09[^]*First recording[^]*17:19[^]*Second recording/);
+    assert.deepEqual(Array.from(h.uploads[0].options.folders),['temp']);
+  } finally {
+    pending.resolve();
+    globalThis.fetch=original;
   }
 });
 
