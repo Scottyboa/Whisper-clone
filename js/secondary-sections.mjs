@@ -1,4 +1,7 @@
-import { duration } from './audio.mjs?v=20261015-clock1';
+import { duration } from './audio.mjs?v=20261203-native-rate';
+
+import { validSampleRate } from './wav-timing.mjs?v=20261203-native-rate';
+import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
 
 const CHUNK = 'wcsr', MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_SECONDARY_FILES = 1000;
@@ -42,7 +45,7 @@ export function sortSecondaryFiles(files) {
 }
 
 export function validateSecondary(value, samples) {
-  if (![1, 2, 3, 4].includes(value?.version) || value.sampleRate !== 16000 || !Number.isSafeInteger(samples) || samples <= 0 ||
+  if (![1, 2, 3, 4].includes(value?.version) || !validSampleRate(value.sampleRate) || !Number.isSafeInteger(samples) || samples <= 0 ||
       !Array.isArray(value.sources) || !value.sources.length || value.sources.length > MAX_SECONDARY_FILES ||
       !Array.isArray(value.ranges) || !value.ranges.length || value.ranges.length > 50000) throw new Error('Invalid secondary recording metadata.');
   const sources = value.sources.map(source => {
@@ -64,7 +67,7 @@ export function validateSecondary(value, samples) {
     if (start !== offset || !Number.isSafeInteger(length) || length <= 0 || !Number.isSafeInteger(source) ||
         source < previous || source < 0 || source >= sources.length) throw new Error('Invalid secondary recording boundaries.');
     // Date-and-time filenames use one range per retained segment, including
-    // the segment's original 16 kHz sample offset within the source.
+    // the segment's original sample offset on the merged rate within the source.
     const stamped = sources[source].time.length === 8;
     if (range.length !== (stamped ? 4 : 3) || (stamped && (!Number.isSafeInteger(sourceStart) ||
         !Number.isSafeInteger(sourceStart + length) || sourceStart < (source === previous ? previousEnd : 0))))
@@ -73,14 +76,14 @@ export function validateSecondary(value, samples) {
     return range.slice();
   });
   if (offset !== samples) throw new Error('Secondary recording boundaries do not match the audio.');
-  return { version:value.version === 4 ? 4 : 3, sampleRate:16000, sources, ranges };
+  return { version:value.version === 4 ? 4 : 3, sampleRate:value.sampleRate, sources, ranges };
 }
 export function secondaryNames(map) {
   const first = map.sources[0], last = map.sources.at(-1);
   const time = source => source.time.replaceAll(':', '-') + (source.time.length === 5 ? '-00' : '');
   const start = `${first.date}_${time(first)}`, end = `${last.date}_${time(last)}`;
   const samples = map.ranges.reduce((sum, [, length]) => sum + length, 0);
-  const vad = duration(samples / 16).replaceAll(' ', '');
+  const vad = duration(samples * 1000 / map.sampleRate).replaceAll(' ', '');
   return {
     wav: `secondary rec - ${start}_to_${first.date === last.date ? time(last) : end}_(${vad}).wav`,
     transcript: `secondary rec - ${start}-000_to_${end}-000_VAD-${vad}.txt`,
@@ -106,8 +109,13 @@ export function retainedSecondary(map, cuts, kept) {
   return validateSecondary({...map, ranges}, kept);
 }
 
-export async function attachSecondary(file, map, samples = (file.size - 44) / 2) {
-  // Both merge and manual VAD produce canonical mono 16 kHz, 16-bit WAVs.
+export async function attachSecondary(file, map, samples) {
+  if (samples === undefined) {
+    const format = await wavFormat(file);
+    if (!format || format.encoding !== 1 || format.bits !== 16 || format.sampleRate !== map.sampleRate)
+      throw new Error('Unsupported secondary WAV format.');
+    samples = format.size / format.align;
+  }
   const valid = validateSecondary(map, samples);
   const bytes = new TextEncoder().encode(JSON.stringify(valid));
   if (bytes.length > MAX_BYTES) throw new Error('Secondary recording metadata is too large.');
@@ -144,11 +152,16 @@ export async function readSecondary(file) {
     offset = next;
   }
   if (encoded === null) return null;
-  if (offset !== file.size || format?.getUint16(0, true) !== 1 || format.getUint16(2, true) !== 1 ||
-      format.getUint32(4, true) !== 16000 || format.getUint16(14, true) !== 16 || !audioBytes || audioBytes % 2 !== 0)
+  const align = format?.getUint16(12, true);
+  if (offset !== file.size || format?.getUint16(0, true) !== 1 || !align || format.getUint16(2, true) * 2 !== align ||
+      format.getUint16(14, true) !== 16 || !audioBytes || audioBytes % align !== 0)
     throw new Error('Unsupported secondary WAV format.');
   let map;
-  try { map = validateSecondary(JSON.parse(encoded), audioBytes / 2); }
+  try {
+    const data = JSON.parse(encoded);
+    if (data.sampleRate !== format.getUint32(4, true)) throw new Error('Sample rate mismatch.');
+    map = validateSecondary(data, audioBytes / align);
+  }
   catch { throw new Error('Invalid secondary recording metadata.'); }
   const payload = new Blob(keep);
   new DataView(head.buffer).setUint32(4, payload.size + 4, true);
@@ -163,7 +176,7 @@ export function renderSecondary(result, map, renderSpeakers) {
     if (!token.text) continue;
     let source = previous;
     if (Number.isFinite(token.start_ms) && token.start_ms >= 0) {
-      const sample = token.start_ms * 16;
+      const sample = token.start_ms * map.sampleRate / 1000;
       let lo = 0, hi = ends.length;
       while (lo < hi) { const mid = (lo + hi) >> 1; if (sample < ends[mid]) hi = mid; else lo = mid + 1; }
       if (lo === ends.length) {
@@ -178,8 +191,8 @@ export function renderSecondary(result, map, renderSpeakers) {
   const retained = new Set(map.ranges.map(([, , source]) => source));
   const epochs = map.sources.map(source => Date.parse(`${source.date}T${source.time}Z`));
   const segments = map.ranges.filter(range => range.length === 4).map(([start, length, source, sourceStart]) =>
-    [start, length, epochs[source] + sourceStart / 16]);
-  const timing = segments.length ? { sampleRate:16000, timeZone:'UTC', segments } : null;
+    [start, length, epochs[source] + sourceStart * 1000 / map.sampleRate]);
+  const timing = segments.length ? { sampleRate:map.sampleRate, timeZone:'UTC', segments } : null;
   return [secondaryNames(map).transcript, ...map.sources.map((source, index) => {
     const text = renderSpeakers({tokens:groups[index]}, true, timing);
     return `${source.date} ${source.time} — ${source.name}\n\n${text || (retained.has(index) ? '[No transcription returned.]' : '[No speech detected.]')}`;

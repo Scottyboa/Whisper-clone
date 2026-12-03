@@ -4,8 +4,10 @@ export const TIMING_CHUNK = 'wctm';
 export const MAX_TIMING_BYTES = 2 * 1024 * 1024;
 const fourCC = (view, offset) => String.fromCharCode(...new Uint8Array(view.buffer, view.byteOffset + offset, 4));
 
+export const validSampleRate = rate => Number.isInteger(rate) && rate >= 1000 && rate <= 384000;
+
 export function validateTiming(value, samples) {
-  if (value?.version !== 1 || value.sampleRate !== 16000 || !Number.isSafeInteger(samples) || samples <= 0 ||
+  if (value?.version !== 1 || !validSampleRate(value.sampleRate) || !Number.isSafeInteger(samples) || samples <= 0 ||
       typeof value.timeZone !== 'string' || !Array.isArray(value.segments) || !value.segments.length || value.segments.length > 50000) return null;
   try { new Intl.DateTimeFormat('en-GB', { timeZone: value.timeZone }).format(0); } catch { return null; }
   let offset = 0, previousTime = -Infinity;
@@ -14,11 +16,11 @@ export function validateTiming(value, samples) {
     if (!Array.isArray(segment) || segment.length !== 3) return null;
     const [start, length, epoch] = segment;
     if (start !== offset || !Number.isSafeInteger(length) || length <= 0 ||
-        !Number.isFinite(epoch) || epoch <= 0 || epoch > 8640000000000000 - length / 16 || epoch < previousTime) return null;
+        !Number.isFinite(epoch) || epoch <= 0 || epoch > 8640000000000000 - length * 1000 / value.sampleRate || epoch < previousTime) return null;
     segments.push([start, length, epoch]); offset += length; previousTime = epoch;
     if (offset > samples) return null;
   }
-  return offset === samples ? { version: 1, sampleRate: 16000, timeZone: value.timeZone, segments } : null;
+  return offset === samples ? { version: 1, sampleRate: value.sampleRate, timeZone: value.timeZone, segments } : null;
 }
 
 export function timingChunk(timing, samples) {
@@ -79,9 +81,13 @@ export async function prepareAudio(file) {
     if (offset !== end || !timingCount) return original;
     // Ignore invalid/unknown timing metadata, while still sending a clean WAV.
     let timing = null;
+    const align = format?.getUint16(12, true);
     if (timingCount === 1 && encoded && format?.getUint16(0, true) === 1 &&
-        format.getUint16(2, true) === 1 && format.getUint32(4, true) === 16000 && format.getUint16(14, true) === 16 && audioBytes % 2 === 0) {
-      try { timing = validateTiming(JSON.parse(encoded), audioBytes / 2); } catch {}
+        format.getUint16(2, true) * 2 === align && align > 0 && format.getUint16(14, true) === 16 && audioBytes % align === 0) {
+      try {
+        const parsed = JSON.parse(encoded);
+        if (parsed.sampleRate === format.getUint32(4, true)) timing = validateTiming(parsed, audioBytes / align);
+      } catch {}
     }
     const payload = new Blob(keep), prefix = new Uint8Array(await file.slice(0, 12).arrayBuffer());
     new DataView(prefix.buffer).setUint32(4, payload.size + 4, true);

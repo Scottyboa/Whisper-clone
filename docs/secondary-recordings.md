@@ -63,7 +63,7 @@ uses silent authentication and cannot switch accounts mid-job.
 Each source receives the same pinned Silero VAD as manual transcription. One
 worker/model is reused for the batch, with its frame and model state reset
 between files. Standard WAV formats are decoded in bounded chunks and converted
-to mono 16 kHz, 16-bit retained PCM. Other supported codecs such as MP3 can use the browser’s native audio decoder. Processing is sequential, and Blob slices
+to retained PCM16 at the source sample rate and channel count. MP3 uses the browser audio decoder at the rate indicated by the MP3 header when available. A batch containing different sample rates or channel counts merges into one 16 kHz mono WAV. Processing is sequential, and Blob slices
 are combined without copying all retained PCM into another full-length array.
 A decoding/VAD failure stops the batch before any partial provider request.
 The worker is released on success, error or page close.

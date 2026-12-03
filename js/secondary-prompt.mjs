@@ -1,4 +1,4 @@
-import { clock } from './audio.mjs?v=20261015-clock1';
+import { clock } from './audio.mjs?v=20261203-native-rate';
 
 function readCropTime(value) {
   const match = /^(?:(?:(\d+):)?([0-5]?\d):)?(\d+(?:\.\d{1,3})?)$/.exec(value.trim());

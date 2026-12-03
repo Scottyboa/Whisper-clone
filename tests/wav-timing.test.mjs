@@ -90,7 +90,7 @@ test('real pinned VAD maps captured frames despite inference delay, silence, pau
     disconnect(){}
   }
   globalThis.AudioWorkletNode=Worklet;
-  const context={currentTime:0,audioWorklet:{addModule:async()=>{}}};
+  const context={currentTime:0,sampleRate:48000,audioWorklet:{addModule:async()=>{}}};
   const recorder=new Recorder({now:()=>now,createVAD:async options=>{
     const factory={new:async opts=>{
       const processor=new vad.FrameProcessor(async frame=>({isSpeech:frame[0]}),()=>{},VAD_RULES);
@@ -100,7 +100,7 @@ test('real pinned VAD maps captured frames despite inference delay, silence, pau
     const mic=await createDrainableSonioxVAD(factory,options);mic.start();return mic;
   }});
   let frame=0;
-  const send=(count,prob)=>{for(let i=0;i<count;i++,frame++){const data=new Float32Array(1536).fill(prob);capture.port.onmessage({data:{message:'AUDIO_FRAME',data:data.buffer,audioTime:frame*0.096}});}};
+  const send=(count,prob)=>{for(let i=0;i<count;i++,frame++){const data=new Float32Array(1536).fill(prob);capture.port.onmessage({data:{message:'AUDIO_FRAME',data:data.buffer,native:new Int16Array(4608).fill(prob ? 12000 : 0).buffer,audioTime:frame*0.096}});}};
   try {
     await recorder.command('start');send(100,0);assert.equal(recorder.lastSpeechAt,null);
     send(4,1);send(5,0);assert.equal(recorder.lastSpeechAt,null);
@@ -113,7 +113,9 @@ test('real pinned VAD maps captured frames despite inference delay, silence, pau
     assert.equal(clockAt(prepared.timing,192),epoch+9600);
     // Pause/resume gap survives, though all silence was removed from the WAV.
     assert.equal(clockAt(prepared.timing,11*96+192),epoch+600000+4800);
-    assert.equal(prepared.file.size,44+(11+5)*1536*2);
+    assert.equal(prepared.timing.sampleRate,48000);
+    assert.equal(prepared.file.size,44+(11+5)*4608*2);
+    assert.equal(new DataView(await prepared.file.slice(44+2*4608*2,44+2*4608*2+2).arrayBuffer()).getInt16(0,true),12000);
     assert.equal(recorder.lastSpeechAt,epoch+600000+4800);
   }finally{globalThis.AudioWorkletNode=original;}
 });
@@ -127,6 +129,9 @@ test('capture worklet attaches audio-clock timestamps, including its padded part
   capture.port.onmessage({data:{message:'SONIOX_DRAIN'}});
   const frames=posted.filter(x=>x.message==='AUDIO_FRAME');assert.equal(frames.length,2);
   assert.equal(frames[0].audioTime,10);assert.ok(Math.abs(frames[1].audioTime-10.096)<1e-8);
+  assert.equal(new Int16Array(frames[0].native).length,4608);
+  assert.equal(new Int16Array(frames[1].native).length,37*128-4608);
+  assert.equal(new Int16Array(frames[1].native)[0],8192);
   assert.equal(new Float32Array(frames[0].data)[0],0.25);assert.equal(posted.at(-1).message,'SONIOX_DRAINED');
 });
 

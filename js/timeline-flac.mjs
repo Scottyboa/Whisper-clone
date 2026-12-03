@@ -1,8 +1,8 @@
 // RFC 9639, streamable subset: mono PCM16 at 16 kHz, fixed 256-sample
 // blocks, CONSTANT for silence and VERBATIM for other audio. Speech samples
 // remain bit-identical. No full-duration PCM buffer or external codec is needed.
-import { validateTiming, MAX_TIMING_BYTES } from './wav-timing.mjs?v=20261015-clock1';
-import { wavBlob } from './audio.mjs?v=20261015-clock1';
+import { validateTiming, MAX_TIMING_BYTES } from './wav-timing.mjs?v=20261203-native-rate';
+import { wavBlob } from './audio.mjs?v=20261203-native-rate';
 
 // VLC 3.x's FLAC seeker can stall on the extreme size difference between
 // large VERBATIM speech frames and tiny CONSTANT silence frames. Small blocks

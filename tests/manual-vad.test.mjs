@@ -59,7 +59,7 @@ test('one WAV is cropped before VAD and reimport restores the original speaker c
   const parsed = await readSecondary(result.file);
   assert.deepEqual(parsed.secondary.ranges,[[0, frame * 11, 0, frame * 8]]);
   const retained = new Int16Array(await parsed.file.slice(44).arrayBuffer());
-  assert.equal(Math.max(...retained),10999);
+  assert.equal(Math.max(...retained),11000);
   assert.equal(retained.length,frame * 11);
   const text=renderSecondary({tokens:[{speaker:1,start_ms:250,text:'Kept speech'}]},parsed.secondary,renderTranscript);
   assert.match(text,/\(00:00:00\) Speaker 1: Kept speech/);
@@ -182,3 +182,33 @@ test('leaving the page cancels a pending manual VAD worker', async () => {
   } finally { globalThis.Worker = original; }
 });
 
+
+test('a stereo 44.1 kHz crop keeps original PCM and maps the speech after the removed gap', async () => {
+  const rate = 44100, step = Math.round(frame * rate / 16000), total = step * 40;
+  const pcm = new Int16Array(total * 2);
+  for (const [from, to] of [[10, 14], [28, 34]]) {
+    for (let i = step * from; i < step * to; i++) {
+      pcm[2 * i] = 10000 + i % 173;
+      pcm[2 * i + 1] = 15000 - i % 53;
+    }
+  }
+  const format = {sampleRate:rate, channels:2};
+  const input = new File([wavBlob([pcm], null, format)], '2026-12-02 23-59-59.wav', {type:'audio/wav'});
+  const wavCrop = {startFrame:step * 5 + 7, endFrame:step * 37 + 11, sampleRate:rate};
+  const prepare = source => trimDecodedAudio({file:source, includeSourceOffsets:true, wavCrop}, decodeFileChunks(source, {wavCrop}), processor());
+  const merged = await mergeSecondaryRecordings([input], () => {}, () => ({prepare, close(){}}), wavCrop);
+  const {file, secondary} = await readSecondary(merged.file);
+  const fmt = new DataView(await file.slice(0, 44).arrayBuffer());
+  assert.equal(fmt.getUint32(24, true), rate);
+  assert.equal(fmt.getUint16(22, true), 2);
+  assert.equal(secondary.ranges.length, 2);
+  for (const [start, length, , original] of secondary.ranges) {
+    const bytes = await file.slice(44 + start * 4, 44 + (start + length) * 4).arrayBuffer();
+    assert.deepEqual(new Int16Array(bytes), pcm.subarray(original * 2, (original + length) * 2));
+  }
+  const second = secondary.ranges[1];
+  const startMs = (second[0] + 4) * 1000 / rate;
+  const expected = new Date(Date.parse('2026-12-02T23:59:59Z') + (second[3] + 4) * 1000 / rate).toISOString().slice(11, 19);
+  const transcript = renderSecondary({tokens:[{text:'Second passage', speaker:1, start_ms:startMs}]}, secondary, renderTranscript);
+  assert.ok(transcript.includes(`(${expected}) Speaker 1: Second passage`));
+});

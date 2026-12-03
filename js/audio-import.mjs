@@ -1,6 +1,6 @@
-import { readSecondary } from './secondary-sections.mjs?v=20261203-secondary4';
-import { prepareAudio as prepareWav } from './wav-timing.mjs?v=20261015-clock1';
-import { runFlacTask } from './flac-tasks.mjs?v=20261017-flac2';
+import { readSecondary } from './secondary-sections.mjs?v=20261203-native-rate';
+import { prepareAudio as prepareWav } from './wav-timing.mjs?v=20261203-native-rate';
+import { runFlacTask } from './flac-tasks.mjs?v=20261203-native-rate';
 
 export async function prepareAudio(file, progress = () => {}) {
   try {

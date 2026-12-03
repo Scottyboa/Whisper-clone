@@ -1,9 +1,9 @@
-import { renderSecondary, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary4';
-import { clockLabel } from './wav-timing.mjs?v=20261015-clock1';
-import { prepareAudio } from './audio-import.mjs?v=20261203-secondary4';
-import { prepareManualAudio } from './manual-vad.mjs?v=20261203-wav-crop';
+import { renderSecondary, secondaryNames } from './secondary-sections.mjs?v=20261203-native-rate';
+import { clockLabel } from './wav-timing.mjs?v=20261203-native-rate';
+import { prepareAudio } from './audio-import.mjs?v=20261203-native-rate';
+import { prepareManualAudio } from './manual-vad.mjs?v=20261203-native-rate';
 import { CONFIG } from './config.mjs';
-import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-wav-crop';
+import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
 
 export function renderTranscript(result, speakers, timing = null) {
   const tokens = Array.isArray(result.tokens) ? result.tokens : [];

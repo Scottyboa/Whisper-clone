@@ -21,7 +21,8 @@ Speech detection runs faster than playback where the computer allows it, but
 multi-hour recordings can take several minutes. The worker is independent of
 the live microphone and is terminated when finished or when the page closes.
 
-The output sent to Soniox is a mono, 16 kHz, 16-bit WAV containing retained speech
+The output sent to Soniox is a PCM16 WAV containing retained speech at the
+source sample rate and channel count when the decoder exposes them
 with the VAD's pre-speech padding and short pauses. VAD can miss very quiet speech
 or accept some non-speech, so keep the original file. The app never overwrites it.
 No speech means no Soniox request. Decoding/model/worker failures stop the job;
@@ -29,7 +30,7 @@ there is no fallback that uploads the full unprocessed file. Manual transcriptio
 does not automatically save a transcript to Drive.
 
 The VAD processing button uses the same preparation on WAV, FLAC and MP3 without
-a Soniox key. It downloads a mono 16 kHz, 16-bit `-VAD.wav`, with available clock
+a Soniox key. It downloads a PCM16 `-VAD.wav`, with available clock
 metadata reattached for later import. It does not call Soniox, change the
 transcript or upload to Drive, and leaves the original selected. Duplicate VAD
 clicks and manual transcription are blocked during processing; live recording

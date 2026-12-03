@@ -1,16 +1,22 @@
-import { createDrainableSonioxVAD } from './soniox-vad-drain.mjs?v=20261107-speech1';
-import { VAD_RULES, SAMPLE_RATE, toPCM, wavBlob } from './audio.mjs?v=20261015-clock1';
+import { createDrainableSonioxVAD } from './soniox-vad-drain.mjs?v=20261203-native-rate';
+import { VAD_RULES, SAMPLE_RATE, toPCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
 
 export class Recorder {
   constructor({ onChange = () => {}, now = Date.now, createVAD } = {}) {
     this.onChange = onChange; this.now = now;
     this.createVAD = createVAD || (options => this.makeVAD(options));
-    this.state = 'idle'; this.parts = []; this.samples = 0;
+    this.state = 'idle'; this.clearAudio();
     this.startedAt = null; this.context = null; this.mic = null;
     this.acceptingAudio = false; this.disposed = false;
     this.queue = Promise.resolve();
-    this.timingSegments = []; this.timingValid = true; this.discardGeneration = 0;
+    this.discardGeneration = 0;
     this.lastSpeechAt = null; this.captureGeneration = 0;
+  }
+
+  clearAudio() {
+    this.parts = []; this.samples = 0; this.timingSegments = []; this.timingValid = true;
+    this.nativeParts = []; this.nativeSamples = 0; this.nativeRate = null;
+    this.nativeTimeline = []; this.nativeTimingValid = true; this.nativeAvailable = true;
   }
 
   // Called synchronously by Start/Link, while the user's click can unlock audio.
@@ -89,11 +95,23 @@ export class Recorder {
         if (Number.isFinite(at) && at > 0) this.lastSpeechAt = at;
       },
       onVADMisfire: () => {}, onFrameProcessed: () => {},
-      onSpeechEnd: (audio, timing) => {
+      onSpeechEnd: (audio, timing, native) => {
         if (!this.acceptingAudio || this.disposed || generation !== this.discardGeneration || !audio.length) return;
         if (Array.isArray(timing) && timing.length) {
           for (const [offset, length, epoch] of timing) this.timingSegments.push([this.samples + offset, length, epoch]);
         } else this.timingValid = false;
+        if (this.nativeAvailable && native && (!this.nativeRate || native.sampleRate === this.nativeRate)) {
+          this.nativeRate = native.sampleRate;
+          for (const part of native.parts) this.nativeParts.push(part);
+          if (native.timing) {
+            for (const [offset, length, epoch] of native.timing)
+              this.nativeTimeline.push([this.nativeSamples + offset, length, epoch]);
+          } else this.nativeTimingValid = false;
+          this.nativeSamples += native.length;
+        } else {
+          this.nativeAvailable = false;
+          this.nativeParts.length = 0; this.nativeTimeline.length = 0; this.nativeSamples = 0;
+        }
         this.parts.push(toPCM(audio)); this.samples += audio.length;
       },
     });
@@ -117,16 +135,14 @@ export class Recorder {
         this.mic?.stream?.getTracks().forEach(track => track.stop());
         await this.mic?.destroy();
       } finally {
-        this.mic = null; this.parts = []; this.samples = 0; this.startedAt = null;
-        this.timingSegments = []; this.timingValid = true; this.setState('idle');
+        this.mic = null; this.clearAudio(); this.startedAt = null; this.setState('idle');
       }
       return;
     }
     if (action === 'start') {
       if (this.state !== 'idle') return;
-      this.parts = []; this.samples = 0; this.startedAt = null;
+      this.clearAudio(); this.startedAt = null;
       this.lastSpeechAt = null;
-      this.timingSegments = []; this.timingValid = true;
       this.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       this.setState('starting');
       try {
@@ -161,20 +177,24 @@ export class Recorder {
       try { await this.secureTail(); }
       catch (error) { if (generation !== this.discardGeneration) return; this.setState('error'); throw error; }
       if (generation !== this.discardGeneration) return;
+      const native = this.nativeAvailable && this.nativeSamples;
+      const sampleRate = native ? this.nativeRate : SAMPLE_RATE;
+      const samples = native ? this.nativeSamples : this.samples;
       const entry = {
         id: crypto.randomUUID(), startedAt: this.startedAt, endedAt,
-        elapsedMs: Math.max(0, endedAt - this.startedAt), audioMs: this.samples / SAMPLE_RATE * 1000,
+        elapsedMs: Math.max(0, endedAt - this.startedAt), audioMs: samples / sampleRate * 1000,
       };
-      const timeline = this.timingValid ? { version: 1, sampleRate: SAMPLE_RATE, timeZone: this.timeZone, segments: this.timingSegments } : null;
-      const blob = this.samples ? wavBlob(this.parts, timeline) : null;
-      this.parts = []; this.samples = 0; this.startedAt = null;
-      this.timingSegments = [];
+      const timingValid = native ? this.nativeTimingValid : this.timingValid;
+      const timeline = timingValid ? { version: 1, sampleRate, timeZone: this.timeZone,
+        segments: native ? this.nativeTimeline : this.timingSegments } : null;
+      const blob = samples ? wavBlob(native ? this.nativeParts : this.parts, timeline, {sampleRate}) : null;
+      this.clearAudio(); this.startedAt = null;
       this.setState('idle');
       return { entry, blob, timing: timeline };
     }
   }
   dispose() {
-    this.disposed = true; this.acceptingAudio = false; this.parts = []; this.timingSegments = [];
+    this.disposed = true; this.acceptingAudio = false; this.clearAudio();
     this.mic?.stream?.getTracks().forEach(track => track.stop());
     try { this.mic?.destroy(); } catch {}
     this.context?.close().catch(() => {});

@@ -1,4 +1,4 @@
-import { timingChunk } from './wav-timing.mjs?v=20261015-clock1';
+import { timingChunk } from './wav-timing.mjs?v=20261203-native-rate';
 export const SAMPLE_RATE = 16000;
 
 // WhisperAzure/js/soniox.js batch settings (source commit 2ec1c0b).
@@ -21,26 +21,35 @@ export function toPCM(samples) {
   return pcm;
 }
 
-export function wavBlob(parts, timing = null) {
-  const samples = parts.reduce((sum, part) => sum + part.length, 0);
-  const bytes = samples * 2;
-  const metadata = timingChunk(timing, samples);
+// Interleave the retained source channels into PCM16 WAV order.
+export function interleavePCM(channelData) {
+  const channels = channelData.length, pcm = new Int16Array(channelData[0].length * channels);
+  for (let i = 0; i < channelData[0].length; i++) for (let ch = 0; ch < channels; ch++) {
+    pcm[i * channels + ch] = Math.max(-32768, Math.min(32767, Math.round(channelData[ch][i] * 32768)));
+  }
+  return pcm;
+}
+
+export function wavBlob(parts, timing = null, {sampleRate = SAMPLE_RATE, channels = 1} = {}) {
+  const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+  const encoded = parts.map(part => {
+    if (part instanceof Blob || littleEndian) return part;
+    const result = new DataView(new ArrayBuffer(part.length * 2));
+    part.forEach((sample, i) => result.setInt16(i * 2, sample, true));
+    return result.buffer;
+  });
+  const bytes = parts.reduce((sum, part) => sum + (part.size ?? part.byteLength), 0);
+  const align = channels * 2;
+  const metadata = timingChunk(timing, bytes / align);
   if (bytes + (metadata?.length || 0) > 0xffffffff - 36) throw new Error('Recording is too large for a WAV file.');
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
   const text = (offset, value) => [...value].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
   text(0, 'RIFF'); view.setUint32(4, 36 + bytes + (metadata?.length || 0), true); text(8, 'WAVE');
   text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true); view.setUint32(24, SAMPLE_RATE, true);
-  view.setUint32(28, SAMPLE_RATE * 2, true); view.setUint16(32, 2, true);
+  view.setUint16(22, channels, true); view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * align, true); view.setUint16(32, align, true);
   view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, bytes, true);
-  // Blob concatenation avoids allocating a second full PCM array.
-  const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-  const encoded = littleEndian ? parts : parts.map(part => {
-    const result = new DataView(new ArrayBuffer(part.length * 2));
-    part.forEach((sample, i) => result.setInt16(i * 2, sample, true));
-    return result.buffer;
-  });
   return new Blob([header, ...encoded, ...(metadata ? [metadata] : [])], { type: 'audio/wav' });
 }
 

@@ -1,10 +1,24 @@
-import { prepareAudio } from './audio-import.mjs?v=20261203-secondary4';
+import { prepareAudio } from './audio-import.mjs?v=20261203-native-rate';
 
 const active = new Map();
-async function decodeNative(file) {
+// Web Audio decodes to the context rate. Read the MP3 frame header first so
+// a recorder's MP3 is decoded at its own rate when the format is recognized.
+async function mp3SampleRate(file) {
+  if (!/\.mp3$/i.test(file.name)) return null;
+  const tag = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+  let offset = 0;
+  if (tag.length === 10 && tag[0] === 73 && tag[1] === 68 && tag[2] === 51 && tag.subarray(6).every(n => n < 128))
+    offset = 10 + tag.subarray(6).reduce((size, byte) => size * 128 + byte, 0) + (tag[3] === 4 && tag[5] & 16 ? 10 : 0);
+  const header = new Uint8Array(await file.slice(offset, offset + 4).arrayBuffer());
+  if (header.length < 4 || header[0] !== 255 || (header[1] & 230) !== 226) return null;
+  const version = (header[1] >> 3) & 3, rate = [44100, 48000, 32000][(header[2] >> 2) & 3];
+  return version === 1 || !rate ? null : rate / (version === 3 ? 1 : version === 2 ? 2 : 4);
+}
+
+async function decodeNative(file, requestedRate) {
   const Context = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
   if (!Context) throw new Error('This browser cannot decode this audio format. Use WAV or FLAC.');
-  const context = new Context(1, 1, 16000);
+  const context = new Context(1, 1, requestedRate || await mp3SampleRate(file) || 16000);
   let buffer;
   try { buffer = await context.decodeAudioData(await file.arrayBuffer()); }
   catch { throw new Error('This audio file could not be decoded. Nothing was uploaded.'); }
@@ -14,7 +28,7 @@ async function decodeNative(file) {
 
 function createVADRunner() {
   if (typeof Worker === 'undefined') throw new Error('Audio preparation requires a browser with Web Worker support.');
-  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261203-wav-crop', import.meta.url), {type:'module'});
+  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261203-native-rate', import.meta.url), {type:'module'});
   let pending = null, closed = false;
   const finish = (error, result) => {
     const job = pending; pending = null;
@@ -31,7 +45,7 @@ function createVADRunner() {
     if (!job || closed) return;
     if (data.decodeNative) {
       try {
-        const nativeAudio = await decodeNative(job.prepared.file);
+        const nativeAudio = await decodeNative(job.prepared.file, data.sampleRate);
         if (!closed && pending === job) worker.postMessage({nativeAudio}, nativeAudio.channelData.map(channel => channel.buffer));
       } catch (error) { finish(error); }
     } else if (typeof data.progress === 'number') job.progress(data.progress);

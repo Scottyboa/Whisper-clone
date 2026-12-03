@@ -1,4 +1,4 @@
-import { wavFormat } from './file-audio.mjs?v=20261203-wav-crop';
+import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
 
 export const AUDIO_ENHANCEMENT = Object.freeze({ highPassHz:70, maxGain:2, peak:10 ** (-3 / 20) });
 const CHUNK_BYTES = 131072;

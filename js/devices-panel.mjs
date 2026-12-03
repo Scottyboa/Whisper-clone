@@ -1,6 +1,6 @@
 import { RECENT_MS, PRESENCE_TTL } from './device-control.mjs?v=20261121-vad-duration';
 import { inputActivityLabel } from './input-activity.mjs?v=20261107-speech1';
-import { duration } from './audio.mjs?v=20261015-clock1';
+import { duration } from './audio.mjs?v=20261203-native-rate';
 const labels = {start:'Start',pause:'Pause',resume:'Resume',stop:'Stop','stop-and-transcribe':'Stop and transcribe',abort:'Abort'};
 const stateLabels = {idle:'Ready',starting:'Starting…',recording:'Recording',pausing:'Pausing…',paused:'Paused',resuming:'Resuming…',stopping:'Finishing…',aborting:'Discarding…',error:'Audio error'};
 const setText = (element, value) => { if (element.textContent !== value) element.textContent = value; };

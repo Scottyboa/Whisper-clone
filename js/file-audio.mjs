@@ -97,7 +97,7 @@ export async function* decodeFileChunks(file, { flacDecoder, decodeOther, wavCro
         const error = new Error('The FLAC audio is empty or incomplete.');
         // Some valid very short CONSTANT frames are not emitted by codec-parser.
         // A browser-decoder retry must recover the complete declared sample count.
-        if (expected) error.nativeExpected = Math.round(expected * 16000 / rate);
+        if (expected) { error.nativeExpected = expected; error.nativeRate = rate; }
         throw error;
       }
     } finally { decoder.free(); }

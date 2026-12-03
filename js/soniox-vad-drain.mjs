@@ -1,10 +1,10 @@
-import { CaptureTiming } from './capture-timing.mjs?v=20261015-clock1';
+import { CaptureTiming } from './capture-timing.mjs?v=20261203-native-rate';
 
 // Adapter for the pinned vad-web 0.0.22 API. No fixed sleep is used to
 // infer completion: capture acknowledges its last frame, then inference
 // drains in order, then pause emits the final speech segment.
 export async function createDrainableSonioxVAD(factory, options) {
-  let disposed = false, monitoring = true, frameEpoch = NaN;
+  let disposed = false, monitoring = true, frameEpoch = NaN, frameNative = null;
   const timing = new CaptureTiming(), frameTimes = new WeakMap();
   const guarded = { ...options };
   for (const name of ['onSpeechStart', 'onSpeechEnd', 'onVADMisfire', 'onFrameProcessed']) {
@@ -16,11 +16,11 @@ export async function createDrainableSonioxVAD(factory, options) {
   };
   guarded.onFrameProcessed = (probs, frame) => {
     if (disposed) return;
-    timing.add(frame.length, frameEpoch);
+    timing.add(frame.length, frameEpoch, frameNative);
     return options.onFrameProcessed?.(probs, frame);
   };
   guarded.onSpeechEnd = audio => {
-    if (!disposed) return options.onSpeechEnd?.(audio, timing.speech(audio.length));
+    if (!disposed) return options.onSpeechEnd?.(audio, timing.speech(audio.length), timing.nativeSpeech(audio.length, mic.audioContext.sampleRate));
   };
   const mic = await factory.new(guarded);
   // Anchor AudioContext time once. Inference and delayed UI callbacks cannot
@@ -41,10 +41,10 @@ export async function createDrainableSonioxVAD(factory, options) {
       throw new Error('Unsupported Silero VAD version; safe pause cannot be installed.');
     }
     const processFrame = node.processFrame.bind(node);
-    node.processFrame = (frame, capturedAt = frameTimes.get(frame)) => {
+    node.processFrame = (frame, capturedAt = frameTimes.get(frame), native = null) => {
       const work = tail.then(async () => {
         if (disposed) return;
-        frameEpoch = capturedAt;
+        frameEpoch = capturedAt; frameNative = native;
         await processFrame(frame);
         timing.retain(node.frameProcessor.audioBuffer?.length || 0);
       });
@@ -57,7 +57,7 @@ export async function createDrainableSonioxVAD(factory, options) {
     const oldNode = node.audioNode;
     if (oldNode?.port) {
       await mic.audioContext.audioWorklet.addModule(
-        new URL('./soniox-vad-worklet.js?v=20261015-clock1', import.meta.url).href
+        new URL('./soniox-vad-worklet.js?v=20261203-native-rate', import.meta.url).href
       );
       const capture = new AudioWorkletNode(mic.audioContext, 'soniox-batch-capture', {
         processorOptions: { frameSamples: node.frameProcessor.options.frameSamples },
@@ -78,7 +78,8 @@ export async function createDrainableSonioxVAD(factory, options) {
           // Observe delivery before the inference queue. Delayed VAD results
           // must never make old sound look like newly arriving sound.
           observeInput(frame);
-          node.processFrame(frame, Number.isFinite(data.audioTime) ? audioEpoch + data.audioTime * 1000 : NaN);
+          node.processFrame(frame, Number.isFinite(data.audioTime) ? audioEpoch + data.audioTime * 1000 : NaN,
+            data.native ? new Int16Array(data.native) : null);
         }
         else if (data?.message === 'SONIOX_DRAINED') acknowledge();
       };

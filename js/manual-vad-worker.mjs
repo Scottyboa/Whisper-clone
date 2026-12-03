@@ -1,6 +1,6 @@
-import { VAD_RULES } from './audio.mjs?v=20261015-clock1';
-import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261203-wav-crop';
-import { trimDecodedAudio } from './file-vad.mjs?v=20261203-wav-crop';
+import { VAD_RULES } from './audio.mjs?v=20261203-native-rate';
+import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261203-native-rate';
+import { trimDecodedAudio } from './file-vad.mjs?v=20261203-native-rate';
 
 let nativeResolve, nativeReject, modelPromise;
 async function getModel() {
@@ -26,8 +26,8 @@ self.onmessage = async ({ data }) => {
   try {
     const model = await getModel();
     model.frameProcessor.reset(); model.frameProcessor.resume();
-    const decodeOther = () => new Promise((resolve, reject) => {
-      nativeResolve = resolve; nativeReject = reject; self.postMessage({ decodeNative: true });
+    const decodeOther = sampleRate => new Promise((resolve, reject) => {
+      nativeResolve = resolve; nativeReject = reject; self.postMessage({ decodeNative: true, sampleRate });
     });
     const chunks = decodeFileChunks(data.prepared.file, {
       wavCrop: data.prepared.wavCrop,
@@ -44,8 +44,8 @@ self.onmessage = async ({ data }) => {
       // Bound native fallback allocations on unusual FLACs. Long files keep the
       // streaming path or fail before upload; a decoder failure never sends raw audio.
       if (!error.nativeExpected || error.nativeExpected > 32000000) throw error;
-      const native = await decodeOther();
-      if (native.sampleRate !== 16000 || native.channelData.some(ch => Math.abs(ch.length - error.nativeExpected) > 1)) throw error;
+      const native = await decodeOther(error.nativeRate);
+      if (native.sampleRate !== error.nativeRate || native.channelData.some(ch => Math.abs(ch.length - error.nativeExpected) > 1)) throw error;
       model.frameProcessor.resume();
       result = await trimDecodedAudio(data.prepared, decodedChunks(native), model.frameProcessor, progress);
     }

@@ -1,48 +1,77 @@
-import { createManualVADSession } from './manual-vad.mjs?v=20261203-wav-crop';
-import { wavBlob } from './audio.mjs?v=20261015-clock1';
-import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261203-secondary4';
+import { createManualVADSession } from './manual-vad.mjs?v=20261203-native-rate';
+import { SAMPLE_RATE, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
+import { decodeFileChunks, wavFormat } from './file-audio.mjs?v=20261203-native-rate';
+import { vadFrames } from './file-vad.mjs?v=20261203-native-rate';
+import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261203-native-rate';
+
+// All sources in one WAV need a common format. For mixed recordings, use
+// the legacy 16 kHz mono format and convert only the retained audio.
+async function appendAtCommonRate(result, format, parts) {
+  if (format.sampleRate === SAMPLE_RATE && format.channels === 1) {
+    parts.push(result.file.slice(format.start, format.start + format.size));
+    return format.size / format.align;
+  }
+  let written = 0;
+  for await (const {frame, valid} of vadFrames(decodeFileChunks(result.file))) {
+    parts.push(interleavePCM([frame.subarray(0, valid)]));
+    written += valid;
+  }
+  return written;
+}
 
 export async function mergeSecondaryRecordings(files, onStatus = () => {}, createSession = createManualVADSession, wavCrop) {
-  const items = sortSecondaryFiles(files), parts = [], ranges = [];
+  const items = sortSecondaryFiles(files), parts = [], ranges = [], processed = [];
   if (wavCrop && items.length !== 1) throw new Error('Choose one WAV to crop.');
-  const session = createSession(); let samples = 0;
+  const session = createSession();
   try {
     for (const [index, {file, source}] of items.entries()) {
       const stamped = source.time.length === 8;
       const result = await session.prepare(file, text => onStatus(`Secondary rec ${index + 1}/${items.length} · ${file.name} · ${text}`),
         stamped, wavCrop);
       if (result.empty) continue;
-      // The shared VAD emits only clean, canonical mono 16 kHz, 16-bit WAVs.
-      const header = new Uint8Array(await result.file.slice(0, 44).arrayBuffer());
-      const view = new DataView(header.buffer);
-      if (header.length !== 44 || new TextDecoder().decode(header.subarray(36, 40)) !== 'data' ||
-          view.getUint32(40, true) !== result.file.size - 44 || (result.file.size - 44) % 2 !== 0)
+      const format = await wavFormat(result.file);
+      if (!format || format.encoding !== 1 || format.bits !== 16 || !format.size)
         throw new Error(`VAD returned unreadable audio for ${file.name}.`);
-      const count = (result.file.size - 44) / 2;
-      if (!count) continue;
-      if ((samples + count) * 2 > 0xffffffff - 36) throw new Error('The merged audio is too large for a WAV file. Choose fewer files.');
-      if (stamped) {
-        let offset = samples;
-        for (const [sourceStart, length] of result.sourceOffsets || []) {
-          ranges.push([offset, length, index, sourceStart]);
-          offset += length;
-        }
-        if (offset !== samples + count) throw new Error(`Original recording timestamps could not be preserved for ${file.name}.`);
-      } else ranges.push([samples, count, index]);
-      samples += count;
-      // Reuse Blob slices rather than allocating all source PCM in one array.
-      parts.push(result.file.slice(44));
+      processed.push({index, stamped, result, format});
     }
-    if (!samples) return {empty:true};
-    const sources = items.map(item => item.source);
-    const version = sources.some(source => source.time.length === 8) ? 4 : 3;
-    const secondary = validateSecondary({version,sampleRate:16000,sources,ranges}, samples);
-    const names = secondaryNames(secondary);
-    const header = new Uint8Array(await wavBlob([]).arrayBuffer()), view = new DataView(header.buffer);
-    view.setUint32(4, 36 + samples * 2, true); view.setUint32(40, samples * 2, true);
-    const clean = new File([header, ...parts], names.wav, {type:'audio/wav'});
-    const file = await attachSecondary(clean, secondary);
-    onStatus(`Secondary rec · ${items.length} files processed · merged WAV ready`);
-    return {file, secondary};
   } finally { session.close(); }
+  if (!processed.length) return {empty:true};
+
+  const first = processed[0].format;
+  const mixed = processed.some(({format}) => format.sampleRate !== first.sampleRate || format.channels !== first.channels);
+  const sampleRate = mixed ? SAMPLE_RATE : first.sampleRate, channels = mixed ? 1 : first.channels;
+  let samples = 0;
+  if (mixed) onStatus('Secondary rec · matching audio formats…');
+  for (const {index, stamped, result, format} of processed) {
+    let count;
+    if (mixed) count = await appendAtCommonRate(result, format, parts);
+    else {
+      count = format.size / format.align;
+      parts.push(result.file.slice(format.start, format.start + format.size));
+    }
+    if (stamped) {
+      const convert = sample => Math.ceil(sample * sampleRate / format.sampleRate);
+      let sourceTotal = 0, previousEnd = 0;
+      for (const [sourceStart, length] of result.sourceOffsets || []) {
+        const start = convert(sourceTotal);
+        sourceTotal += length;
+        const size = convert(sourceTotal) - start;
+        if (!size) continue;
+        const at = Math.max(previousEnd, convert(sourceStart));
+        ranges.push([samples + start, size, index, at]);
+        previousEnd = at + size;
+      }
+      if (sourceTotal !== format.size / format.align || convert(sourceTotal) !== count)
+        throw new Error(`Original recording timestamps could not be preserved for ${items[index].file.name}.`);
+    } else ranges.push([samples, count, index]);
+    samples += count;
+  }
+  const sources = items.map(item => item.source);
+  const version = sources.some(source => source.time.length === 8) ? 4 : 3;
+  const secondary = validateSecondary({version,sampleRate,sources,ranges}, samples);
+  const names = secondaryNames(secondary);
+  const clean = new File([wavBlob(parts, null, {sampleRate, channels})], names.wav, {type:'audio/wav'});
+  const file = await attachSecondary(clean, secondary, samples);
+  onStatus(`Secondary rec · ${items.length} files processed · merged WAV ready`);
+  return {file, secondary};
 }

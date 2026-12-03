@@ -1,6 +1,6 @@
-import { retainedSecondary } from './secondary-sections.mjs?v=20261203-secondary4';
-import { SAMPLE_RATE, VAD_RULES, toPCM, wavBlob } from './audio.mjs?v=20261015-clock1';
-import { validateTiming } from './wav-timing.mjs?v=20261015-clock1';
+import { retainedSecondary } from './secondary-sections.mjs?v=20261203-native-rate';
+import { SAMPLE_RATE, VAD_RULES, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
+import { validateTiming } from './wav-timing.mjs?v=20261203-native-rate';
 
 // Streaming box resampling follows the averaging used by the pinned live VAD.
 // Preserve fractional sample positions across decoder chunks, including 44.1 kHz.
@@ -46,7 +46,7 @@ export function retainedTiming(timing, ranges, keptSamples) {
     while (index < timing.segments.length && timing.segments[index][0] + timing.segments[index][1] <= start) index++;
     for (let i = index; i < timing.segments.length && timing.segments[i][0] < end; i++) {
       const [at, size, epoch] = timing.segments[i], first = Math.max(start, at), count = Math.min(end, at + size) - first;
-      if (count > 0) { segments.push([offset, count, epoch + (first - at) / 16]); offset += count; }
+      if (count > 0) { segments.push([offset, count, epoch + (first - at) * 1000 / timing.sampleRate]); offset += count; }
     }
   }
   const result = validateTiming({ ...timing, segments }, keptSamples);
@@ -55,29 +55,53 @@ export function retainedTiming(timing, ranges, keptSamples) {
 }
 
 export async function trimDecodedAudio({ file, timing, secondary, includeSourceOffsets, wavCrop }, chunks, processor, progress = () => {}) {
-  const parts = [], ranges = []; let cursor = 0, valid = 0, kept = 0, reported = -1;
-  // VAD runs on the cropped stream. Track retained positions on the original
-  // 16 kHz timeline for the transcript and the WAV metadata.
-  const sourceOffset = wavCrop ? Math.round(wavCrop.startFrame * SAMPLE_RATE / wavCrop.sampleRate) : 0;
+  const parts = [], ranges = [], buffered = [];
+  let cursor = 0, kept = 0, reported = -1, sampleRate, channels, written = 0;
+  const sourceOffset = wavCrop?.startFrame ?? 0;
+  const nativeFrame = sample => Math.min(written, Math.round(sample * sampleRate / SAMPLE_RATE));
+  async function* trackSource() {
+    for await (const chunk of chunks) {
+      sampleRate ??= chunk.sampleRate;
+      channels ??= chunk.channelData.length;
+      if (chunk.channelData.length !== channels) throw new Error('The audio channel count changed.');
+      buffered.push({start:written, end:written + chunk.channelData[0].length, data:chunk.channelData});
+      written += chunk.channelData[0].length;
+      yield chunk;
+    }
+  }
   const retain = event => {
     if (event.msg !== 'SPEECH_END' || !event.audio?.length) return;
-    const start = cursor - event.audio.length, end = Math.min(cursor, valid), count = end - start;
-    const originalStart = start + sourceOffset;
-    if (start < 0 || originalStart < (ranges.at(-1)?.[0] || 0) + (ranges.at(-1)?.[1] || 0)) throw new Error('VAD returned invalid speech boundaries.');
-    if (count <= 0) return;
-    ranges.push([originalStart, count]); parts.push(toPCM(event.audio.subarray(0, count))); kept += count;
+    const start = nativeFrame(cursor - event.audio.length), end = nativeFrame(cursor);
+    const originalStart = start + sourceOffset, previous = ranges.at(-1);
+    if (start < 0 || (previous && originalStart < previous[0] + previous[1]))
+      throw new Error('VAD returned invalid speech boundaries.');
+    if (end <= start) return;
+    let copied = 0;
+    for (const chunk of buffered) {
+      const first = Math.max(start, chunk.start), last = Math.min(end, chunk.end);
+      if (last <= first) continue;
+      parts.push(interleavePCM(chunk.data.map(ch => ch.subarray(first - chunk.start, last - chunk.start))));
+      copied += last - first;
+    }
+    if (copied !== end - start) throw new Error('VAD speech could not be mapped to the original audio.');
+    ranges.push([originalStart, copied]); kept += copied;
   };
   try {
-    for await (const item of vadFrames(chunks)) {
-      cursor += item.frame.length; valid = item.total;
+    for await (const item of vadFrames(trackSource())) {
+      cursor += item.frame.length;
       retain(await processor.process(item.frame));
+      // Keep only source samples the detector could still emit as speech.
+      if (Array.isArray(processor.audioBuffer)) {
+        const first = nativeFrame(cursor - processor.audioBuffer.length * item.frame.length);
+        while (buffered[0]?.end <= first) buffered.shift();
+      }
       const percent = Math.floor(item.progress * 100);
       if (percent !== reported) { reported = percent; progress(Math.min(.99, item.progress)); }
     }
     retain(processor.endSegment());
     if (!kept) return { file: null, timing: null, empty: true };
     const map = retainedTiming(timing, ranges, kept);
-    const result = new File([wavBlob(parts)], (file.name || 'audio').replace(/\.[^.]*$/, '') + '.wav', { type: 'audio/wav' });
+    const result = new File([wavBlob(parts, null, {sampleRate, channels})], (file.name || 'audio').replace(/\.[^.]*$/, '') + '.wav', { type: 'audio/wav' });
     progress(1);
     return { file: result, timing: map, ...(includeSourceOffsets ? {sourceOffsets:ranges} : {}),
       ...(secondary ? {secondary:retainedSecondary(secondary, ranges, kept)} : {}) };

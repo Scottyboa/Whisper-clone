@@ -1,7 +1,8 @@
 # VAD WAV downloads
 
 Stop and Stop and transcribe now download the speech retained by the live
-Silero VAD directly as a mono, 16 kHz, 16-bit WAV. No silence is reinserted and
+Silero VAD as a mono PCM16 WAV at the browser’s capture sample rate.
+Browsers that use the ScriptProcessor fallback save at 16 kHz. No silence is reinserted and
 no FLAC encoding runs on this path. The filename still includes the original
 recording interval and retained audio duration. An entirely silent recording
 creates no audio download or transcription; Stop and transcribe still starts
