@@ -1,8 +1,8 @@
-import { createManualVADSession } from './manual-vad.mjs?v=20261203-secondary-per-file';
+import { createManualVADSession } from './manual-vad.mjs?v=20261206-secondary-hum';
 import { SAMPLE_RATE, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
 import { decodeFileChunks, wavFormat } from './file-audio.mjs?v=20261203-native-rate';
-import { vadFrames } from './file-vad.mjs?v=20261203-secondary-per-file';
-import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261203-secondary-per-file';
+import { vadFrames } from './file-vad.mjs?v=20261206-secondary-hum';
+import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261206-secondary-hum';
 
 // All sources in one WAV need a common format. For mixed recordings, use
 // the legacy 16 kHz mono format and convert only the retained audio.
@@ -19,10 +19,10 @@ async function appendAtCommonRate(result, format, parts) {
   return written;
 }
 
-export async function mergeSecondaryRecordings(files, onStatus = () => {}, createSession = createManualVADSession, wavCrop) {
+export async function mergeSecondaryRecordings(files, onStatus = () => {}, createSession = createManualVADSession, wavCrop, processing = {}) {
   const items = sortSecondaryFiles(files), parts = [], ranges = [], processed = [];
   if (wavCrop && items.length !== 1) throw new Error('Choose one WAV to crop.');
-  const session = createSession();
+  const session = createSession(processing);
   try {
     for (const [index, {file, source}] of items.entries()) {
       const stamped = source.time.length === 8;
@@ -31,7 +31,7 @@ export async function mergeSecondaryRecordings(files, onStatus = () => {}, creat
       if (result.empty) continue;
       const format = await wavFormat(result.file);
       if (!format || format.encoding !== 1 || format.bits !== 16 || !format.size)
-        throw new Error(`VAD returned unreadable audio for ${file.name}.`);
+        throw new Error(`Audio processing returned an unreadable WAV for ${file.name}.`);
       processed.push({index, stamped, result, format});
     }
   } finally { session.close(); }
@@ -68,7 +68,7 @@ export async function mergeSecondaryRecordings(files, onStatus = () => {}, creat
   }
   const sources = items.map(item => item.source);
   const version = sources.some(source => source.time.length === 8) ? 4 : 3;
-  const secondary = validateSecondary({version,sampleRate,sources,ranges}, samples);
+  const secondary = validateSecondary({version,sampleRate,sources,ranges,vad:processing.detector !== 'none'}, samples);
   const names = secondaryNames(secondary);
   const clean = new File([wavBlob(parts, null, {sampleRate, channels})], names.wav, {type:'audio/wav'});
   const file = await attachSecondary(clean, secondary, samples);

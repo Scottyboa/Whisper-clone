@@ -9,18 +9,22 @@ import { tmpdir } from 'node:os';
 import { protocol } from './helpers/browser.mjs';
 
 const executable=process.env.WHISPER_TEST_CHROME;
+const fireRedFixtures=process.env.WHISPER_TEST_FIRERED_ASSETS;
 const canSpeak=spawnSync('ffmpeg',['-hide_banner','-filters'],{encoding:'utf8'}).stdout?.includes('flite');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-test('Chrome Secondary rec supports three output modes, sectioned transcription and local WAV-only processing with real Silero',
+test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real Silero and FireRed, and No VAD',
   {skip:!executable||!canSpeak,timeout:60000},async()=>{
   const directory=await mkdtemp(join(tmpdir(),'whisper-secondary-')),downloads=join(directory,'downloads');await mkdir(downloads);
   const make=args=>{const result=spawnSync('ffmpeg',['-v','error','-y',...args]);assert.equal(result.status,0,result.stderr.toString());};
   make(['-f','lavfi','-i','flite=text=This is the first recording. It contains a clear spoken sentence for the speech detector.:voice=slt','-af','adelay=2000,apad=pad_dur=2','-ar','16000','-ac','1',join(directory,'first.wav')]);
   make(['-f','lavfi','-i','flite=text=This is another recording. We are keeping this speech in the second part of the merged audio.:voice=slt','-af','adelay=2000,apad=pad_dur=2','-ar','48000','-ac','2','-c:a','libmp3lame',join(directory,'last.mp3')]);
   make(['-f','lavfi','-i','anullsrc=r=16000:cl=mono','-t','2',join(directory,'silent.wav')]);
+  make(['-f','lavfi','-i','aevalsrc=0.12*sin(2*PI*50*t)|-0.12*sin(2*PI*50*t):s=48000','-t','7',
+    '-c:a','pcm_s16le',join(directory,'hum.wav')]);
   let modelLoads=0;
+  let fireRedLoads=0;
   const fixtures={
     '/js/graph.mjs':`export class MailControl{constructor(options){Object.assign(this,options);window.testCommand=options.onCommand;this.active=false}async client(){return {}}unlink(){}}`,
     '/js/device-control.mjs':`export const RECENT_MS=30000,PRESENCE_TTL=120000;export class DeviceControl{constructor(options){Object.assign(this,options);this.active=false;this.rows=[];this.pending=new Map()}async connect(){}disconnect(){}}`,
@@ -30,9 +34,13 @@ test('Chrome Secondary rec supports three output modes, sectioned transcription 
     try{
       const path=new URL(request.url,'http://localhost').pathname;
       if(path.endsWith('/silero_vad_legacy.onnx'))modelLoads++;
+      if(path.endsWith('/fireredvad_stream_vad_with_cache.onnx'))fireRedLoads++;
       let body;
       if(fixtures[path])body=fixtures[path];
-      else if(/^\/(?:(first|silent)\.wav|last\.mp3)$/.test(path))body=await readFile(join(directory,path.slice(1)));
+      else if(fireRedFixtures && path==='/js/firered-vad.mjs')body=(await readFile(join(root,'js/firered-vad.mjs'),'utf8'))
+        .replace(/'(?:https:\/\/raw\.githubusercontent\.com|https:\/\/cdn\.jsdelivr\.net)[^']+\/';/g,"new URL('/test-fire-red/', import.meta.url).href;");
+      else if(fireRedFixtures && /^\/test-fire-red\/[\w.-]+$/.test(path))body=await readFile(join(fireRedFixtures,path.split('/').at(-1)));
+      else if(/^\/(?:(first|silent|hum)\.wav|last\.mp3)$/.test(path))body=await readFile(join(directory,path.slice(1)));
       else if(path==='/'){
         const setup=`<script>
           sessionStorage.setItem('whisper-clone.soniox-key','fixture-only');
@@ -152,6 +160,75 @@ test('Chrome Secondary rec supports three output modes, sectioned transcription 
     assert.equal(local.downloads,2);assert.equal(local.jobs,6);assert.equal(local.drive,1);assert.equal(local.auth,1);
     assert.equal(local.textUnchanged,true);assert.equal(local.speakers,false);
     assert.deepEqual(local.sources,['15:09','15:11','20:19:48']);assert.ok(local.ranges>=2);
+
+    // Capture hum locally, reload, then send a filtered crop without loading
+    // either detector. The test tone has opposite polarity in stereo.
+    await evaluate(`(async()=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([await (await fetch('/hum.wav')).blob()],'hum.wav',{type:'audio/wav'}));
+      const input=document.getElementById('humFile');
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('humStatus').textContent.includes('50 Hz')");i++)await delay(30);
+    assert.equal(await evaluate("localStorage.getItem('whisper-clone:hum-notch:v1')"),'50');
+    await cdp('Page.reload',{},sessionId);
+    for(let i=0;i<100&&!await evaluate("window.testPayloads?.length === 0 && document.getElementById('humStatus')?.textContent.includes('50 Hz')");i++)await delay(40);
+    assert.match(await evaluate("document.getElementById('humStatus').textContent"),/Hum saved!.*50 Hz/);
+    const modelsLoaded=modelLoads;
+    await evaluate(`(async()=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([await (await fetch('/hum.wav')).blob()],'1796280496.WAV',{type:'audio/wav'}));
+      const input=document.getElementById('secondaryFiles');
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('secondaryDialog').open");i++)await delay(20);
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id);
+      if(byId('secondaryRemoveHum').checked || byId('secondaryRemoveHum').disabled) throw new Error('Incorrect hum default');
+      byId('secondaryRemoveHum').checked=true;
+      byId('secondaryDetector').value='none';byId('secondaryDetector').dispatchEvent(new Event('change'));
+      if(!byId('secondarySensitivity').disabled) throw new Error('Unexpected sensitivity in No VAD');
+      byId('secondaryCropStart').value='00:01.500';byId('secondaryCropEnd').value='00:03.500';
+      byId('secondaryApply').click();
+    })()`);
+    for(let i=0;i<300&&!await evaluate("window.testPayloads.length===1&&!document.getElementById('secondaryRec').disabled");i++)await delay(40);
+    const filtered=await evaluate(`(async()=>{
+      const uploaded=window.testPayloads[0], download=window.testDownloads[0];
+      const {wavFormat}=await import('./js/file-audio.mjs');
+      const [{sampleRate,channels,size,start},{size:downloadSize,start:downloadStart}]=await Promise.all([wavFormat(uploaded),wavFormat(download)]);
+      const at=48000*4, tail=new Int16Array(await uploaded.slice(start+at,start+size).arrayBuffer());
+      const a=new Uint8Array(await uploaded.slice(start,start+size).arrayBuffer());
+      const b=new Uint8Array(await download.slice(downloadStart,downloadStart+downloadSize).arrayBuffer());
+      return {sampleRate,channels,seconds:size/(sampleRate*channels*2),peak:tail.reduce((max,sample)=>Math.max(max,Math.abs(sample)),0),
+        same:a.length===b.length&&a.every((value,index)=>value===b[index]),text:document.getElementById('transcript').value};
+    })()`);
+    assert.deepEqual({sampleRate:filtered.sampleRate,channels:filtered.channels,seconds:filtered.seconds,same:filtered.same},
+      {sampleRate:48000,channels:2,seconds:2,same:true});
+    assert.ok(filtered.peak<=2,`Residual hum peak: ${filtered.peak}`);
+    assert.match(filtered.text,/_No-VAD-0m2s\.txt[^]*\(07:48:17\) Speaker 2: Last clip speech/);
+    assert.equal(modelLoads,modelsLoaded);assert.equal(fireRedLoads,0);
+
+    // When test copies of the pinned assets are available, exercise FireRed
+    // with its real runtime and model without an external network dependency.
+    if(!fireRedFixtures)return;
+    await evaluate(`(async()=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([await (await fetch('/first.wav')).blob()],'R-00040_2610251509_SVOS.WAV',{type:'audio/wav'}));
+      const input=document.getElementById('secondaryFiles');
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('secondaryDialog').open");i++)await delay(20);
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id);
+      byId('secondaryDetector').value='firered';byId('secondaryDetector').dispatchEvent(new Event('change'));
+      byId('secondarySensitivity').value='1';
+      byId('secondaryTranscribeOnly').click();byId('secondaryApply').click();
+    })()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(40);
+    const fireRed=await evaluate(`({uploads:window.testPayloads.length,text:document.getElementById('transcript').value,
+      status:document.getElementById('message').textContent})`);
+    assert.equal(fireRed.uploads,2,fireRed.status);assert.match(fireRed.text,/Speaker 1: First clip speech/);
+    assert.equal(fireRedLoads,1);assert.equal(modelLoads,modelsLoaded);
   }finally{
     await cdp('Browser.close').catch(()=>{});browser.kill();await new Promise(resolve=>server.close(resolve));
     await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:100});

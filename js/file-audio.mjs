@@ -61,15 +61,17 @@ async function* wavChunks(file, format) {
   }
 }
 
+export function cropWavFormat(format, wavCrop) {
+  if (!wavCrop) return format;
+  const {startFrame, endFrame, sampleRate} = wavCrop;
+  if (!format || sampleRate !== format.sampleRate || !Number.isSafeInteger(startFrame) || !Number.isSafeInteger(endFrame) ||
+      startFrame < 0 || endFrame <= startFrame || endFrame > format.size / format.align)
+    throw new Error('The crop range is outside the WAV audio.');
+  return { ...format, start:format.start + startFrame * format.align, size:(endFrame - startFrame) * format.align };
+}
+
 export async function* decodeFileChunks(file, { flacDecoder, decodeOther, wavCrop } = {}) {
-  let format = await wavFormat(file);
-  if (wavCrop) {
-    const { startFrame, endFrame, sampleRate } = wavCrop;
-    if (!format || sampleRate !== format.sampleRate || !Number.isSafeInteger(startFrame) || !Number.isSafeInteger(endFrame) ||
-        startFrame < 0 || endFrame <= startFrame || endFrame > format.size / format.align)
-      throw new Error('The crop range is outside the WAV audio.');
-    format = { ...format, start:format.start + startFrame * format.align, size:(endFrame - startFrame) * format.align };
-  }
+  const format = cropWavFormat(await wavFormat(file), wavCrop);
   if (format) { yield* wavChunks(file, format); return; }
   if (file.size >= 42 && text(new Uint8Array(await file.slice(0, 4).arrayBuffer())) === 'fLaC') {
     const header = new DataView(await file.slice(0, 42).arrayBuffer());

@@ -8,7 +8,8 @@ function element() {
 }
 function setup() {
   const nodes=Object.fromEntries(['dialog','summary','transcribe','download','downloadOnly','autoExport','exportOptions','exportError',
-    'cropOptions','cropStart','cropEnd','cropError','apply','cancel','close'].map(name=>[name,element()]));
+    'cropOptions','cropStart','cropEnd','cropError','detector','sensitivity','sensitivityLabel','removeHum','humLabel',
+    'apply','cancel','close'].map(name=>[name,element()]));
   nodes.folders=['Transcripts','translations','temp'].map(name=>({name,input:element(),defaultChecked:name!=='translations'}));
   return {...nodes,prompt:createSecondaryPrompt(nodes)};
 }
@@ -136,5 +137,27 @@ test('cropping starts at the whole WAV, validates the bounds and resets for the 
   assert.deepEqual(await cropped,{download:true,transcribe:false,wavCrop:{startFrame:482000,endFrame:7520000,sampleRate:16000}});
   const next=h.prompt('Other selection');assert.equal(h.cropOptions.hidden,true);
   h.apply.fire('click');assert.deepEqual(await next,{download:true});
+});
+
+test('hum removal needs a saved frequency, stays opt-in and works with every detector', async () => {
+  const h = setup();
+  const noProfile = h.prompt('Files');
+  assert.equal(h.removeHum.disabled, true);
+  h.apply.fire('click');
+  assert.deepEqual(await noProfile, {download:true});
+  for (const detector of ['silero', 'firered', 'none']) {
+    const pending = h.prompt('Files', undefined, 50);
+    assert.equal(h.removeHum.disabled, false);
+    assert.equal(h.removeHum.checked, false);
+    assert.equal(h.detector.value, 'silero');
+    h.detector.value = detector;
+    h.detector.fire('change');
+    assert.equal(h.sensitivityLabel.hidden, detector === 'none');
+    h.sensitivity.value = '2';
+    h.removeHum.checked = true;
+    h.apply.fire('click');
+    assert.deepEqual(await pending, {download:true,
+      processing:{detector, sensitivity:detector === 'none' ? 0 : 2, humFrequency:50}});
+  }
 });
 

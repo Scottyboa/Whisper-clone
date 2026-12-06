@@ -1,4 +1,4 @@
-import { prepareAudio } from './audio-import.mjs?v=20261203-secondary-per-file';
+import { prepareAudio } from './audio-import.mjs?v=20261206-secondary-hum';
 
 const active = new Map();
 // Web Audio decodes to the context rate. Read the MP3 frame header first so
@@ -28,7 +28,7 @@ async function decodeNative(file, requestedRate) {
 
 function createVADRunner() {
   if (typeof Worker === 'undefined') throw new Error('Audio preparation requires a browser with Web Worker support.');
-  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261203-secondary-per-file', import.meta.url), {type:'module'});
+  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261206-secondary-hum', import.meta.url), {type:'module'});
   let pending = null, closed = false;
   const finish = (error, result) => {
     const job = pending; pending = null;
@@ -69,22 +69,24 @@ async function runVAD(prepared, progress) {
 }
 // A batch loads one model, resets inference state between source files, and
 // releases the worker on success, failure or page close.
-export function createManualVADSession() {
+export function createManualVADSession(processing = {}) {
   const runner = createVADRunner();
   return {
     prepare:(file, status, includeSourceOffsets = false, wavCrop) => prepareManualAudio(file, status,
-      (prepared, progress) => runner.run({ ...prepared, includeSourceOffsets, wavCrop }, progress)),
+      (prepared, progress) => runner.run({ ...prepared, ...processing, includeSourceOffsets, wavCrop }, progress), processing),
     close:runner.close,
   };
 }
 
-export async function prepareManualAudio(file, onStatus = () => {}, run = runVAD) {
+export async function prepareManualAudio(file, onStatus = () => {}, run = runVAD, processing = {}) {
   onStatus('Reading recording metadata…');
   const prepared = await prepareAudio(file, value => onStatus(`Reading recording metadata… ${Math.round(value * 100)}%`));
   if (prepared.empty) return prepared;
-  onStatus('Loading speech detector…');
-  const result = await run(prepared, value => onStatus(`Detecting speech… ${Math.round(value * 100)}%`));
-  if (!result?.empty && (!result?.file || result.file.type !== 'audio/wav')) throw new Error('VAD did not produce readable audio. Nothing was uploaded.');
+  const useVAD = processing.detector !== 'none';
+  const operation = useVAD ? 'Detecting speech' : processing.humFrequency === undefined ? 'Preparing audio' : 'Removing hum';
+  onStatus(useVAD ? 'Loading speech detector…' : operation + '…');
+  const result = await run(prepared, value => onStatus(`${operation}… ${Math.round(value * 100)}%`));
+  if (!result?.empty && (!result?.file || result.file.type !== 'audio/wav')) throw new Error('Audio preparation did not produce readable WAV audio. Nothing was uploaded.');
   return result;
 }
 

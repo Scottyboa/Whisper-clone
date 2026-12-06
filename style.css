@@ -62,5 +62,8 @@ header{flex-wrap:wrap}.main-heading{display:flex;align-items:center;gap:18px;fle
 .secondary-crop-fields label{display:grid;gap:5px;font-size:13px}
 .secondary-crop-fields input{font-variant-numeric:tabular-nums}
 .secondary-crop-help{font-size:12px;color:#67766f;margin:8px 0 0}
+.hum-control{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.secondary-crop-fields select{width:100%;min-width:0}
+#secondarySensitivityLabel[hidden]{display:none}
 #secondaryCropError:empty{display:none}
 #secondaryCropOptions{padding-bottom:10px}

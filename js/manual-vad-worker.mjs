@@ -1,19 +1,31 @@
 import { VAD_RULES } from './audio.mjs?v=20261203-native-rate';
-import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261203-native-rate';
-import { trimDecodedAudio } from './file-vad.mjs?v=20261203-secondary-per-file';
+import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261206-secondary-hum';
+import { keepDecodedAudio, trimDecodedAudio } from './file-vad.mjs?v=20261206-secondary-hum';
+import { removeHum } from './hum-filter.mjs?v=20261206-secondary-hum';
 
 let nativeResolve, nativeReject, modelPromise;
-async function getModel() {
+const thresholds = {
+  silero:[[VAD_RULES.positiveSpeechThreshold, VAD_RULES.negativeSpeechThreshold], [.25, .20], [.20, .15]],
+  firered:[[.40, .30], [.30, .23], [.20, .15]],
+};
+async function getProcessor(detector, sensitivity) {
   if (!modelPromise) modelPromise = (async () => {
+    const [positiveSpeechThreshold, negativeSpeechThreshold] = thresholds[detector][sensitivity];
+    const rules = {...VAD_RULES, positiveSpeechThreshold, negativeSpeechThreshold};
+    if (detector === 'firered') {
+      const { createFireRedProcessor } = await import('./firered-vad.mjs?v=20261206-secondary-hum');
+      return createFireRedProcessor(rules);
+    }
     await import('../vendor/ort/ort.min.js');
     await import('../vendor/vad/bundle.min.js');
-    return self.vad.NonRealTimeVAD.new({ ...VAD_RULES,
+    const model = await self.vad.NonRealTimeVAD.new({ ...rules,
       modelURL: new URL('../vendor/vad/silero_vad_legacy.onnx', import.meta.url).href,
       ortConfig: ort => {
         ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
         ort.env.wasm.numThreads = 1;
       },
     });
+    return model.frameProcessor;
   })();
   return modelPromise;
 }
@@ -24,13 +36,14 @@ self.onmessage = async ({ data }) => {
     return;
   }
   try {
-    const model = await getModel();
-    model.frameProcessor.reset(); model.frameProcessor.resume();
+    const {prepared} = data;
+    const {detector = 'silero', sensitivity = 0, humFrequency} = prepared;
+    const processor = detector === 'none' ? null : await getProcessor(detector, sensitivity);
     const decodeOther = sampleRate => new Promise((resolve, reject) => {
       nativeResolve = resolve; nativeReject = reject; self.postMessage({ decodeNative: true, sampleRate });
     });
-    const chunks = decodeFileChunks(data.prepared.file, {
-      wavCrop: data.prepared.wavCrop,
+    const chunks = decodeFileChunks(prepared.file, {
+      wavCrop: prepared.wavCrop,
       flacDecoder: async () => {
         const { FLACDecoder } = await import('../vendor/flac/flac-decoder.min.mjs');
         const decoder = new FLACDecoder(); await decoder.ready; return decoder;
@@ -38,16 +51,21 @@ self.onmessage = async ({ data }) => {
       decodeOther,
     });
     const progress = value => self.postMessage({ progress: value });
+    const prepare = decoded => {
+      const audio = humFrequency === undefined ? decoded : removeHum(decoded, humFrequency);
+      if (!processor) return keepDecodedAudio(prepared, audio, progress);
+      processor.reset(); processor.resume();
+      return trimDecodedAudio(prepared, audio, processor, progress);
+    };
     let result;
-    try { result = await trimDecodedAudio(data.prepared, chunks, model.frameProcessor, progress); }
+    try { result = await prepare(chunks); }
     catch (error) {
       // Bound native fallback allocations on unusual FLACs. Long files keep the
       // streaming path or fail before upload; a decoder failure never sends raw audio.
       if (!error.nativeExpected || error.nativeExpected > 32000000) throw error;
       const native = await decodeOther(error.nativeRate);
       if (native.sampleRate !== error.nativeRate || native.channelData.some(ch => Math.abs(ch.length - error.nativeExpected) > 1)) throw error;
-      model.frameProcessor.resume();
-      result = await trimDecodedAudio(data.prepared, decodedChunks(native), model.frameProcessor, progress);
+      result = await prepare(decodedChunks(native));
     }
     self.postMessage({ result });
   } catch (error) { self.postMessage({ error: error.message || 'Audio preparation failed.' }); }

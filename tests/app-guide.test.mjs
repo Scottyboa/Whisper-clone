@@ -60,7 +60,7 @@ test('the real page has a labelled guide at the top and covers all existing cont
   assert.match(html,/<dialog id="secondaryDialog"[^>]*aria-labelledby="secondaryTitle"/);
   assert.match(html,/<input id="secondaryTranscribeOnly" type="checkbox"/);
   assert.match(html,/<input id="secondaryWithDownload" type="checkbox" checked/);
-  assert.ok(guide.includes('VAD Silero + transcribe'));assert.ok(guide.includes('VAD Silero + WAV download + transcribe'));
+  for(const text of ['Capture hum','Remove saved hum','Silero','FireRedVAD','No VAD']) assert.ok(guide.includes(text),text);
   const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(match=>match[1]);
   assert.equal(new Set(ids).size,ids.length);
 });

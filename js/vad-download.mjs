@@ -1,4 +1,4 @@
-import { attachSecondary } from './secondary-sections.mjs?v=20261203-secondary-per-file';
+import { attachSecondary } from './secondary-sections.mjs?v=20261206-secondary-hum';
 import { timingChunk } from './wav-timing.mjs?v=20261203-native-rate';
 
 import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';

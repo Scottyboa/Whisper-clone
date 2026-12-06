@@ -1,4 +1,5 @@
 import { clock } from './audio.mjs?v=20261203-native-rate';
+import { validHumFrequency } from './hum-filter.mjs?v=20261206-secondary-hum';
 
 function readCropTime(value) {
   const match = /^(?:(?:(\d+):)?([0-5]?\d):)?(\d+(?:\.\d{1,3})?)$/.exec(value.trim());
@@ -8,8 +9,8 @@ function readCropTime(value) {
 }
 
 export function createSecondaryPrompt({dialog, summary, transcribe, download, downloadOnly, autoExport, exportOptions, exportError,
-  cropOptions, cropStart, cropEnd, cropError, folders, apply, cancel, close}) {
-  let resolve = null, wav = null;
+  cropOptions, cropStart, cropEnd, cropError, detector, sensitivity, sensitivityLabel, removeHum, humLabel, folders, apply, cancel, close}) {
+  let resolve = null, wav = null, savedHum;
   const modes = [transcribe, download, downloadOnly];
   const chosen = () => folders.filter(folder => folder.input.checked).map(folder => folder.name);
   const crop = () => {
@@ -23,6 +24,7 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     return { startFrame, endFrame, sampleRate:wav.sampleRate };
   };
   const update = () => {
+    sensitivity.disabled = sensitivityLabel.hidden = detector.value === 'none';
     const transcribing = transcribe.checked || download.checked;
     const selected = transcribing || downloadOnly.checked;
     if (downloadOnly.checked) autoExport.checked = false;
@@ -49,6 +51,7 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     });
   }
   autoExport.addEventListener('change', update);
+  detector.addEventListener('change', update);
   cropStart.addEventListener('input', update);
   cropEnd.addEventListener('input', update);
   folders.forEach(folder => folder.input.addEventListener('change', update));
@@ -57,11 +60,16 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     if (apply.disabled) return;
     if (!modes.some(input => input.checked)) { finish(null); return; }
     const wavCrop = crop();
+    const humFrequency = !removeHum.disabled && removeHum.checked ? savedHum : undefined;
+    const vadSensitivity = detector.value === 'none' ? 0 : Number(sensitivity.value);
     finish({
       download: downloadOnly.checked || download.checked,
       ...(downloadOnly.checked ? {transcribe:false} : {}),
       ...(autoExport.checked ? {exportFolders:chosen()} : {}),
       ...(wavCrop ? {wavCrop} : {}),
+      ...(detector.value !== 'silero' || vadSensitivity || humFrequency !== undefined
+        ? {processing:{detector:detector.value, sensitivity:vadSensitivity,
+          ...(humFrequency === undefined ? {} : {humFrequency})}} : {}),
     });
   });
   cancel.addEventListener('click', () => finish(null));
@@ -73,7 +81,7 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     if (dialog.open) return;
     const done = resolve; resolve = null; done?.(null);
   });
-  const show = (text, wavFormat) => {
+  const show = (text, wavFormat, humFrequency) => {
     if (resolve) return Promise.resolve(null);
     summary.textContent = text;
     wav = wavFormat?.size ? { frames:wavFormat.size / wavFormat.align, sampleRate:wavFormat.sampleRate,
@@ -82,6 +90,10 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     cropStart.value = '00:00';
     cropEnd.value = wav ? clock(wav.durationMs).replace(/^00:/, '') +
       (wav.durationMs % 1000 ? `.${String(wav.durationMs % 1000).padStart(3, '0')}` : '') : '';
+    savedHum = humFrequency;
+    detector.value = 'silero'; sensitivity.value = '0';
+    removeHum.checked = false; removeHum.disabled = !validHumFrequency(savedHum);
+    humLabel.textContent = removeHum.disabled ? 'Remove saved hum (capture hum first)' : `Remove saved hum (${savedHum} Hz)`;
     transcribe.checked = false; download.checked = true; downloadOnly.checked = false; autoExport.checked = false;
     folders.forEach(folder => { folder.input.checked = !!folder.defaultChecked; });
     update();

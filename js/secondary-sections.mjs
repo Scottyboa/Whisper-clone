@@ -91,17 +91,18 @@ export function validateSecondary(value, samples) {
     return range.slice();
   });
   if (offset !== samples) throw new Error('Secondary recording boundaries do not match the audio.');
-  return { version:value.version === 4 ? 4 : 3, sampleRate:value.sampleRate, sources, ranges };
+  return { version:value.version === 4 ? 4 : 3, sampleRate:value.sampleRate, sources, ranges,
+    ...(value.vad === false ? {vad:false} : {}) };
 }
 export function secondaryNames(map) {
   const first = map.sources[0], last = map.sources.at(-1);
   const time = source => source.time.replaceAll(':', '-') + (source.time.length === 5 ? '-00' : '');
   const start = `${first.date}_${time(first)}`, end = `${last.date}_${time(last)}`;
   const samples = map.ranges.reduce((sum, [, length]) => sum + length, 0);
-  const vad = duration(samples * 1000 / map.sampleRate).replaceAll(' ', '');
+  const length = duration(samples * 1000 / map.sampleRate).replaceAll(' ', '');
   return {
-    wav: `secondary rec - ${start}_to_${first.date === last.date ? time(last) : end}_(${vad}).wav`,
-    transcript: `secondary rec - ${start}-000_to_${end}-000_VAD-${vad}.txt`,
+    wav: `secondary rec - ${start}_to_${first.date === last.date ? time(last) : end}_(${length}).wav`,
+    transcript: `secondary rec - ${start}-000_to_${end}-000_${map.vad === false ? 'No-VAD' : 'VAD'}-${length}.txt`,
   };
 }
 export function retainedSecondary(map, cuts, kept) {

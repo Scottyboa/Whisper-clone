@@ -1,4 +1,4 @@
-import { readSecondary } from './secondary-sections.mjs?v=20261203-secondary-per-file';
+import { readSecondary } from './secondary-sections.mjs?v=20261206-secondary-hum';
 import { prepareAudio as prepareWav } from './wav-timing.mjs?v=20261203-native-rate';
 import { runFlacTask } from './flac-tasks.mjs?v=20261203-native-rate';
 

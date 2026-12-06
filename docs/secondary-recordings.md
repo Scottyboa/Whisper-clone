@@ -20,27 +20,39 @@ are ignored. Explicit date and time labels use years 2000–2099.
 With one PCM or IEEE float WAV selected, the same dialog offers **Crop audio**.
 Start and End are positions within the file, with the whole file selected by
 default. Use MM:SS or HH:MM:SS, with optional fractional seconds. The decoder
-reads only the selected sample range before Silero runs. For filenames with second-precision start times, the transcript and generated WAV metadata include the original
+reads only the selected sample range before hum removal or speech detection. For filenames with second-precision start times, the transcript and generated WAV metadata include the original
 sample positions, including the crop offset. This works in all three processing
 modes.
 
-The main **Audio enhancement** checkbox is off by default and applies after VAD
-in all three modes. It filters low rumble at 70 Hz and adjusts levels with up to
+Use **Capture hum** with a hum-only WAV of at least two seconds. The browser
+measures the strongest narrow peak from up to the first eight seconds between
+25 and 300 Hz and saves only its frequency locally. **Remove saved hum** is
+off by default. When enabled, it applies a notch filter to each source after
+cropping and before speech detection. The filtered samples go to the WAV
+download and Soniox. The capture WAV is not uploaded.
+
+Choose **Silero** (default), **FireRedVAD**, or **No VAD**. Silero and FireRedVAD
+have Default, Higher, and Very high sensitivity settings. No VAD retains all
+audio in the selected range, and works with or without hum removal.
+FireRedVAD downloads the pinned [FireRedTeam streaming model](https://github.com/FireRedTeam/FireRedVAD)
+and ONNX Runtime Web when selected. The detector runs locally in the browser.
+
+The main **Audio enhancement** checkbox is off by default and applies after speech detection when enabled, or after the selected audio is prepared
+without VAD. It filters low rumble at 70 Hz and adjusts levels with up to
 about 6 dB boost. Downloads and transcription share the same completed processed
 audio, with source metadata intact.
 The setting is captured when confirming the Secondary rec options.
 
-The options prompt offers three mutually exclusive processing checkboxes:
+The options prompt offers three mutually exclusive output checkboxes:
 
-- VAD Silero + transcribe: merge and transcribe without a WAV download.
-- VAD Silero + WAV download + transcribe: the same processing plus a merged WAV
+- Transcribe only: merge and transcribe without a WAV download.
+- WAV download + transcribe: the same processing plus a merged WAV
   download. This option is checked each time the prompt opens.
-- VAD Silero + WAV download only: merge the locally VAD-processed audio and
+- WAV download only: merge the locally processed audio and
   download one WAV, without transcription or Drive export. No Soniox key is
   needed. Existing transcript text, its export name and speaker-label choice
   are preserved. The merged WAV stays selected for later manual processing,
-  with its filename dates and source metadata intact. An entirely silent batch
-  downloads nothing. Failures restore the controls without a partial download.
+  with its filename dates and source metadata intact. When using VAD, an entirely silent batch downloads nothing. Failures restore the controls without a partial download.
 
 Selecting one clears the other two. Transcription modes require a Soniox key;
 the download-only action is **Merge and download**. With no mode selected, the
@@ -62,9 +74,9 @@ and destinations are held for that batch. Failed sign-in stops before VAD/STT;
 reconnect Microsoft or turn off automatic export and retry. The completed upload
 uses silent authentication and cannot switch accounts mid-job.
 
-Each source receives the same pinned Silero VAD as manual transcription. One
-worker/model is reused for the batch, with its frame and model state reset
-between files. Standard WAV formats are decoded in bounded chunks and converted
+Silero uses the same default model as manual transcription. Each detector runs
+in the browser, with one worker/model reused for the batch and state reset
+between files. No VAD does not load a detector. Standard WAV formats are decoded in bounded chunks and converted
 to retained PCM16 at the source sample rate and channel count. MP3 uses the browser audio decoder at the rate indicated by the MP3 header when available. A batch containing different sample rates or channel counts merges into one 16 kHz mono WAV. Processing is sequential, and Blob slices
 are combined without copying all retained PCM into another full-length array.
 A decoding or VAD failure stops the batch before any Soniox request.
@@ -78,21 +90,20 @@ The parenthesized duration is the merged retained audio duration, rounded with
 the app's existing duration formatter. Both dates appear when crossing midnight.
 Silence between clips is not reinserted. Original files are not modified.
 
-In either transcription mode, the app runs VAD on all selected files, then
-submits the retained audio for each source to Soniox in order, with speaker
+In either transcription mode, the app prepares all selected files, then submits the processed audio for each source to Soniox in order, with speaker
 diarization on. Each request uses that source's portion of the combined WAV.
 The app appends the returned text into one transcript after all requests
 succeed. Each section shows the date, time and original filename. Speaker
 numbers are assigned independently per file and can refer to different
 speakers in different sections. For Unix and date-and-time filenames, speaker
-timestamps add back the audio positions removed by Silero. Silence already
+timestamps add back the audio positions removed by cropping or VAD. Silence already
 removed by the recorder is unavailable. A source without detected speech gets
 a section marker and needs no Soniox request. If a Soniox request fails, the
 app reports the source filename and keeps the combined WAV selected for retry.
-An entirely silent batch produces no WAV or provider job.
+With VAD on, an entirely silent batch produces no WAV or provider job.
 
-The transcript's first line is its title in the existing full-interval/VAD TXT
-format, prefixed `secondary rec - `. EX.Drive keeps that filename when saving to
+The transcript's first line is its title in the full-interval TXT format, with
+a VAD or No-VAD duration, prefixed `secondary rec - `. EX.Drive keeps that filename when saving to
 the chosen folders. With automatic export enabled, the finished transcript is
 saved to the selected folders with the same secondary filename, after successful
 transcription. The queued upload uses that job's text, not later output-field edits.

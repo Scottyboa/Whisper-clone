@@ -5,14 +5,15 @@ import { DevicesPanel, createAbortPrompt } from './devices-panel.mjs?v=20261203-
 import { SAMPLE_RATE, clock, duration, dateStamp, timeStamp, recordingName, recordingTranscriptName, download } from './audio.mjs?v=20261203-native-rate';
 import { MailControl } from './graph.mjs?v=20261023-upload1';
 import { loadGoogle, importSonioxKey } from './drive.mjs';
-import { transcribeFile } from './soniox.mjs?v=20261203-secondary-per-file';
+import { transcribeFile } from './soniox.mjs?v=20261206-secondary-hum';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
-import { mergeSecondaryRecordings } from './secondary-recordings.mjs?v=20261203-secondary-per-file';
-import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261203-secondary-per-file';
+import { mergeSecondaryRecordings } from './secondary-recordings.mjs?v=20261206-secondary-hum';
+import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261206-secondary-hum';
 import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
-import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261203-native-rate';
-import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261203-secondary-per-file';
-import { vadDownloadFile } from './vad-download.mjs?v=20261203-secondary-per-file';
+import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261206-secondary-hum';
+import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261206-secondary-hum';
+import { HUM_PROFILE_KEY, measureHum, validHumFrequency } from './hum-filter.mjs?v=20261206-secondary-hum';
+import { vadDownloadFile } from './vad-download.mjs?v=20261206-secondary-hum';
 import { cancelFlacTasks } from './flac-tasks.mjs?v=20261203-native-rate';
 import { PrivacyView } from './privacy-view.mjs?v=20261014-demo1';
 import { TranscriptDrive } from './transcript-drive.mjs?v=20261018-folders1';
@@ -36,6 +37,16 @@ function bootstrap() {
   let audioDownloadsPending = 0, pageClosing = false, vadProcessing = false;
   let commandGeneration = 0;
   const enhancementAbort = new AbortController();
+  let humFrequency, capturingHum = false;
+  try {
+    const saved = Number(localStorage.getItem(HUM_PROFILE_KEY));
+    if (validHumFrequency(saved)) humFrequency = saved;
+  } catch {}
+  const showHum = () => {
+    $('humStatus').textContent = capturingHum ? 'Reading hum…' :
+      humFrequency === undefined ? '' : `✓ Hum saved! (${humFrequency} Hz)`;
+  };
+  showHum();
   $('speakers').checked = true;
   $('audioEnhancement').checked = false;
   $('awake').checked = true;
@@ -78,7 +89,9 @@ function bootstrap() {
     folders:[{name:'Transcripts',input:$('secondaryExportOriginal'),defaultChecked:true},
       {name:'translations',input:$('secondaryExportTranslations')}, {name:'temp',input:$('secondaryExportTemp'),defaultChecked:true}],
     cropOptions:$('secondaryCropOptions'),cropStart:$('secondaryCropStart'),cropEnd:$('secondaryCropEnd'),
-    cropError:$('secondaryCropError'),cancel:$('secondaryCancel'),close:$('secondaryClose')});
+    cropError:$('secondaryCropError'),detector:$('secondaryDetector'),sensitivity:$('secondarySensitivity'),
+    sensitivityLabel:$('secondarySensitivityLabel'),removeHum:$('secondaryRemoveHum'),humLabel:$('secondaryHumLabel'),
+    cancel:$('secondaryCancel'),close:$('secondaryClose')});
   const confirmAbort = createAbortPrompt({dialog:$('abortDialog'),text:$('abortQuestion'),yes:$('abortYes'),no:$('abortNo')});
   let deviceName = 'This computer';
   try { deviceName = localStorage.getItem('whisper-clone.device-name') || deviceName; } catch {}
@@ -127,6 +140,7 @@ function bootstrap() {
     $('import').disabled = transcribing || importBusy;
     $('upload').disabled = transcribing || vadProcessing;
     $('secondaryRec').disabled = transcribing || vadProcessing;
+    $('captureHum').disabled = capturingHum || transcribing || vadProcessing;
   }
   const driveMessage = (text = '', error = false) => {
     $('driveMessage').textContent = text;
@@ -383,6 +397,24 @@ function bootstrap() {
       status.classList.add('error'); status.textContent = `VAD processing failed. ${error.message || ''}`;
     } finally { vadProcessing = false; updateKey(); }
   });
+  $('captureHum').addEventListener('click', () => {
+    $('humFile').value = ''; $('humFile').click();
+  });
+  $('humFile').addEventListener('change', async () => {
+    const reference = $('humFile').files?.[0];
+    if (!reference || capturingHum) return;
+    capturingHum = true; showHum(); updateKey();
+    try {
+      const frequency = await measureHum(reference);
+      if (pageClosing) return;
+      try { localStorage.setItem(HUM_PROFILE_KEY, String(frequency)); }
+      catch { throw new Error('The browser blocked saving the hum profile.'); }
+      humFrequency = frequency;
+      message();
+    } catch (error) {
+      if (!pageClosing) message(error.message || 'Could not capture the hum.', true);
+    } finally { capturingHum = false; showHum(); updateKey(); }
+  });
   $('secondaryRec').addEventListener('click', () => {
     if (transcribing || vadProcessing) return;
     $('secondaryFiles').value = ''; $('secondaryFiles').click();
@@ -395,30 +427,31 @@ function bootstrap() {
       const sorted = sortSecondaryFiles(selected), first = sorted[0].source, last = sorted.at(-1).source;
       const format = selected.length === 1 && /\.wav$/i.test(selected[0].name) ? await wavFormat(selected[0]) : null;
       if (pageClosing || transcribing || vadProcessing || fileList !== $('secondaryFiles').files) return;
-      const options = await secondaryPrompt(`Merge ${selected.length} secondary audio file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`, format);
+      const options = await secondaryPrompt(`Merge ${selected.length} secondary audio file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`, format, humFrequency);
       if (!options || pageClosing || transcribing || vadProcessing) return;
-      if (options.transcribe !== false && !apiKey) { message('Import a Soniox key to transcribe, or choose VAD Silero + WAV download only.', true); return; }
+      if (options.transcribe !== false && !apiKey) { message('Import a Soniox key to transcribe, or choose WAV download only.', true); return; }
       $('secondaryStatus').textContent = ''; $('secondaryStatus').classList.remove('error');
       const enhancement = $('audioEnhancement').checked;
+      const batch = {files:sorted.map(item => item.file),...options};
       if (options.transcribe === false) {
-        await downloadSecondaryOnly(sorted.map(item => item.file), enhancement, options.wavCrop); return;
+        await downloadSecondaryOnly(batch, enhancement); return;
       }
       $('speakers').checked = true;
       const exportOptions = options.exportFolders ? {folders:[...options.exportFolders],account:mail.account || devices.account || drive.account} : null;
-      queueTranscription(null, apiKey, true, null, {files:sorted.map(item => item.file),download:options.download,export:exportOptions,wavCrop:options.wavCrop}, enhancement).catch(() => {});
+      queueTranscription(null, apiKey, true, null, {...batch,export:exportOptions}, enhancement).catch(() => {});
     } catch (error) { message(error.message || 'Secondary files could not be selected.', true); }
   });
-  async function prepareSecondary(files, enhancement, onStatus, wavCrop) {
-    const merged = await mergeSecondaryRecordings(files, onStatus, undefined, wavCrop);
+  async function prepareSecondary({files, wavCrop, processing}, enhancement, onStatus) {
+    const merged = await mergeSecondaryRecordings(files, onStatus, undefined, wavCrop, processing);
     if (!merged.empty) merged.file = await enhanceAudioFile(merged.file, onStatus,
       {enabled:enhancement,signal:enhancementAbort.signal});
     return merged;
   }
-  async function downloadSecondaryOnly(files, enhancement, wavCrop) {
+  async function downloadSecondaryOnly(batch, enhancement) {
     vadProcessing = true; updateKey();
     const status = $('secondaryStatus');
     try {
-      const merged = await prepareSecondary(files, enhancement, text => message(text), wavCrop);
+      const merged = await prepareSecondary(batch, enhancement, text => message(text));
       if (pageClosing) return;
       if (merged.empty) {
         status.textContent = 'No speech detected in the selected secondary recordings. No WAV downloaded.';
@@ -432,7 +465,7 @@ function bootstrap() {
       message('Secondary recordings processed · WAV download requested.');
     } catch (error) {
       if (!pageClosing) {
-        status.classList.add('error'); status.textContent = `Secondary VAD processing failed. ${error.message || ''}`;
+        status.classList.add('error'); status.textContent = `Secondary audio processing failed. ${error.message || ''}`;
         message(status.textContent, true);
       }
     } finally { vadProcessing = false; updateKey(); }
@@ -457,7 +490,7 @@ function bootstrap() {
             }
             if (pageClosing) return;
           }
-          const merged = await prepareSecondary(secondary.files, enhancement, status => message(status), secondary.wavCrop);
+          const merged = await prepareSecondary(secondary, enhancement, status => message(status));
           if (pageClosing) return;
           if (merged.empty) throw new Error('No speech detected in the selected secondary recordings. No file downloaded or sent to Soniox.');
           source = merged.file;
@@ -470,7 +503,7 @@ function bootstrap() {
               $('secondaryStatus').classList.add('error');
               $('secondaryStatus').textContent = `Merged WAV download failed; transcription will continue. ${error.message || ''}`;
             }
-          } else $('secondaryStatus').textContent = 'VAD processing complete · no WAV download requested.';
+          } else $('secondaryStatus').textContent = 'Audio processing complete · no WAV download requested.';
         }
         if (pageClosing) return;
         // Keep the merged WAV and its source map available for a manual retry.

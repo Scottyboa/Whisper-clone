@@ -1,5 +1,6 @@
-import { retainedSecondary } from './secondary-sections.mjs?v=20261203-secondary-per-file';
+import { retainedSecondary } from './secondary-sections.mjs?v=20261206-secondary-hum';
 import { SAMPLE_RATE, VAD_RULES, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
+import { cropWavFormat, wavFormat } from './file-audio.mjs?v=20261206-secondary-hum';
 import { validateTiming } from './wav-timing.mjs?v=20261203-native-rate';
 
 // Streaming box resampling follows the averaging used by the pinned live VAD.
@@ -54,10 +55,45 @@ export function retainedTiming(timing, ranges, keptSamples) {
   return result;
 }
 
-export async function trimDecodedAudio({ file, timing, secondary, includeSourceOffsets, wavCrop }, chunks, processor, progress = () => {}) {
+function preparedWav({file, timing, secondary, includeSourceOffsets}, parts, format, ranges, samples, useVAD) {
+  const result = new File([wavBlob(parts, null, format)], (file.name || 'audio').replace(/\.[^.]*$/, '') + '.wav', {type:'audio/wav'});
+  return { file:result, timing:retainedTiming(timing, ranges, samples),
+    ...(includeSourceOffsets ? {sourceOffsets:ranges} : {}),
+    ...(secondary ? {secondary:retainedSecondary(useVAD ? {...secondary, vad:true} : secondary, ranges, samples)} : {}) };
+}
+
+export async function keepDecodedAudio(prepared, chunks, progress = () => {}) {
+  const {file, wavCrop, humFrequency} = prepared;
+  const format = humFrequency === undefined ? cropWavFormat(await wavFormat(file), wavCrop) : null;
+  const startFrame = wavCrop?.startFrame ?? 0;
+  // Avoid decoding, quantizing or copying untouched PCM16 WAV samples.
+  if (format?.encoding === 1 && format.bits === 16 && format.size) {
+    const samples = format.size / format.align;
+    progress(1);
+    return preparedWav(prepared, [file.slice(format.start, format.start + format.size)],
+      format, [[startFrame, samples]], samples, false);
+  }
+  const parts = [];
+  let sampleRate, channels, samples = 0, reported = -1;
+  for await (const chunk of chunks) {
+    sampleRate ??= chunk.sampleRate;
+    channels ??= chunk.channelData.length;
+    if (chunk.sampleRate !== sampleRate || chunk.channelData.length !== channels)
+      throw new Error('The audio format changed.');
+    parts.push(interleavePCM(chunk.channelData));
+    samples += chunk.channelData[0].length;
+    const percent = Math.floor(chunk.progress * 100);
+    if (percent !== reported) { reported = percent; progress(Math.min(.99, chunk.progress)); }
+  }
+  if (!samples) throw new Error('The selected audio is empty.');
+  progress(1);
+  return preparedWav(prepared, parts, {sampleRate, channels}, [[startFrame, samples]], samples, false);
+}
+
+export async function trimDecodedAudio(prepared, chunks, processor, progress = () => {}) {
   const parts = [], ranges = [], buffered = [];
   let cursor = 0, kept = 0, reported = -1, sampleRate, channels, written = 0;
-  const sourceOffset = wavCrop?.startFrame ?? 0;
+  const sourceOffset = prepared.wavCrop?.startFrame ?? 0;
   const nativeFrame = sample => Math.min(written, Math.round(sample * sampleRate / SAMPLE_RATE));
   async function* trackSource() {
     for await (const chunk of chunks) {
@@ -100,10 +136,8 @@ export async function trimDecodedAudio({ file, timing, secondary, includeSourceO
     }
     retain(processor.endSegment());
     if (!kept) return { file: null, timing: null, empty: true };
-    const map = retainedTiming(timing, ranges, kept);
-    const result = new File([wavBlob(parts, null, {sampleRate, channels})], (file.name || 'audio').replace(/\.[^.]*$/, '') + '.wav', { type: 'audio/wav' });
+    const result = preparedWav(prepared, parts, {sampleRate, channels}, ranges, kept, true);
     progress(1);
-    return { file: result, timing: map, ...(includeSourceOffsets ? {sourceOffsets:ranges} : {}),
-      ...(secondary ? {secondary:retainedSecondary(secondary, ranges, kept)} : {}) };
+    return result;
   } finally { processor.reset(); }
 }
