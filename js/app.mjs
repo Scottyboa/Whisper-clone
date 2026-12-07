@@ -5,13 +5,13 @@ import { DevicesPanel, createAbortPrompt } from './devices-panel.mjs?v=20261203-
 import { SAMPLE_RATE, clock, duration, dateStamp, timeStamp, recordingName, recordingTranscriptName, download } from './audio.mjs?v=20261203-native-rate';
 import { MailControl } from './graph.mjs?v=20261023-upload1';
 import { loadGoogle, importSonioxKey } from './drive.mjs';
-import { transcribeFile } from './soniox.mjs?v=20261206-secondary-hum';
+import { transcribeFile } from './soniox.mjs?v=20261207-silero-duration';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
-import { mergeSecondaryRecordings } from './secondary-recordings.mjs?v=20261206-secondary-hum';
+import { mergeSecondaryRecordings, measureSecondaryDuration } from './secondary-recordings.mjs?v=20261207-silero-duration';
 import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261206-secondary-hum';
 import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
-import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261206-secondary-hum';
-import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261206-secondary-hum';
+import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261207-silero-duration';
+import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261207-silero-duration';
 import { HUM_PROFILE_KEY, measureHum, validHumFrequency } from './hum-filter.mjs?v=20261206-secondary-hum';
 import { vadDownloadFile } from './vad-download.mjs?v=20261206-secondary-hum';
 import { cancelFlacTasks } from './flac-tasks.mjs?v=20261203-native-rate';
@@ -85,12 +85,15 @@ function bootstrap() {
     folders:[{name:'Transcripts',input:$('driveFolderOriginal')},{name:'translations',input:$('driveFolderTranslations')},{name:'temp',input:$('driveFolderTemp')}]});
   const secondaryPrompt = createSecondaryPrompt({dialog:$('secondaryDialog'),summary:$('secondarySummary'),
     transcribe:$('secondaryTranscribeOnly'),download:$('secondaryWithDownload'),downloadOnly:$('secondaryDownloadOnly'),apply:$('secondaryApply'),
+    durationOnly:$('secondaryDurationOnly'),
     autoExport:$('secondaryAutoExport'),exportOptions:$('secondaryExportOptions'),exportError:$('secondaryExportError'),
     folders:[{name:'Transcripts',input:$('secondaryExportOriginal'),defaultChecked:true},
       {name:'translations',input:$('secondaryExportTranslations')}, {name:'temp',input:$('secondaryExportTemp'),defaultChecked:true}],
     cropOptions:$('secondaryCropOptions'),cropStart:$('secondaryCropStart'),cropEnd:$('secondaryCropEnd'),
     cropError:$('secondaryCropError'),detector:$('secondaryDetector'),sensitivity:$('secondarySensitivity'),
-    sensitivityLabel:$('secondarySensitivityLabel'),removeHum:$('secondaryRemoveHum'),humLabel:$('secondaryHumLabel'),
+    sensitivityLabel:$('secondarySensitivityLabel'),sileroControls:$('secondarySileroControls'),
+    sileroThreshold:$('secondarySileroThreshold'),thresholdError:$('secondaryThresholdError'),
+    removeHum:$('secondaryRemoveHum'),humLabel:$('secondaryHumLabel'),
     cancel:$('secondaryCancel'),close:$('secondaryClose')});
   const confirmAbort = createAbortPrompt({dialog:$('abortDialog'),text:$('abortQuestion'),yes:$('abortYes'),no:$('abortNo')});
   let deviceName = 'This computer';
@@ -429,12 +432,12 @@ function bootstrap() {
       if (pageClosing || transcribing || vadProcessing || fileList !== $('secondaryFiles').files) return;
       const options = await secondaryPrompt(`Merge ${selected.length} secondary audio file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`, format, humFrequency);
       if (!options || pageClosing || transcribing || vadProcessing) return;
-      if (options.transcribe !== false && !apiKey) { message('Import a Soniox key to transcribe, or choose WAV download only.', true); return; }
+      if (options.transcribe !== false && !apiKey) { message('Import a Soniox key to transcribe, or choose a local output.', true); return; }
       $('secondaryStatus').textContent = ''; $('secondaryStatus').classList.remove('error');
       const enhancement = $('audioEnhancement').checked;
       const batch = {files:sorted.map(item => item.file),...options};
       if (options.transcribe === false) {
-        await downloadSecondaryOnly(batch, enhancement); return;
+        await processSecondaryLocally(batch, enhancement); return;
       }
       $('speakers').checked = true;
       const exportOptions = options.exportFolders ? {folders:[...options.exportFolders],account:mail.account || devices.account || drive.account} : null;
@@ -447,10 +450,17 @@ function bootstrap() {
       {enabled:enhancement,signal:enhancementAbort.signal});
     return merged;
   }
-  async function downloadSecondaryOnly(batch, enhancement) {
+  async function processSecondaryLocally(batch, enhancement) {
     vadProcessing = true; updateKey();
     const status = $('secondaryStatus');
     try {
+      if (batch.durationOnly) {
+        const ms = await measureSecondaryDuration(batch.files, text => message(text), batch.wavCrop, batch.processing);
+        if (pageClosing) return;
+        $('transcript').value = `${clock(ms)}.${String(ms % 1000).padStart(3, '0')}`;
+        transcriptFilename = null; updateDrive(); message();
+        return;
+      }
       const merged = await prepareSecondary(batch, enhancement, text => message(text));
       if (pageClosing) return;
       if (merged.empty) {

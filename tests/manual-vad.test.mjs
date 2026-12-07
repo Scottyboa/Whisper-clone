@@ -43,6 +43,19 @@ test('silent and too-short noise-only recordings produce no uploadable file', as
   }
 });
 
+test('duration-only counts the same native-rate samples as normal VAD and returns no WAV', async () => {
+  const pcm = new Int16Array(32 * 4608 + 350);
+  pcm.fill(10000, 4608 * 7, 4608 * 12);
+  pcm.fill(15000, 4608 * 25);
+  const file = new File([wavBlob([pcm], null, {sampleRate:48000})], 'input.wav');
+  const wavCrop = {startFrame:150, endFrame:pcm.length - 50, sampleRate:48000};
+  const count = durationOnly => trimDecodedAudio({file, wavCrop, durationOnly}, decodeFileChunks(file,{wavCrop}), processor());
+  const result = await count(false);
+  assert.ok(result.file.size > 44);
+  assert.deepEqual(await count(true), {durationMs:(result.file.size - 44) / 96});
+  assert.deepEqual(await trim({file:wav(new Int16Array(frame * 10)),durationOnly:true}), {durationMs:0});
+});
+
 test('one WAV is cropped before VAD and reimport restores the original speaker clock', async () => {
   const pcm = new Int16Array(frame * 32);
   pcm.fill(29000, 0, frame * 5);

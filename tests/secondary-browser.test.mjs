@@ -161,6 +161,37 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     assert.equal(local.textUnchanged,true);assert.equal(local.speakers,false);
     assert.deepEqual(local.sources,['15:09','15:11','20:19:48']);assert.ok(local.ranges>=2);
 
+    // Measure with a custom Silero threshold and no Soniox key. The text
+    // must be exactly the duration of a subsequent WAV using that threshold.
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id);
+      byId('secondaryFiles').dispatchEvent(new Event('change'));
+      byId('secondaryThresholdTip').previousElementSibling.focus();
+      if(getComputedStyle(byId('secondaryThresholdTip')).display==='none') throw new Error('Missing focus tooltip');
+      byId('secondaryDurationOnly').click();
+      byId('secondarySileroThreshold').value='0.237';
+      byId('secondaryApply').click();
+    })()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
+    const measured=await evaluate(`({text:document.getElementById('transcript').value, downloads:window.testDownloads.length,
+      jobs:window.testJobs.length, drive:window.testDriveUploads.length})`);
+    assert.match(measured.text,/^00:00:\d{2}\.\d{3}$/);
+    assert.deepEqual([measured.downloads,measured.jobs,measured.drive],[2,6,1]);
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id);
+      byId('secondaryFiles').dispatchEvent(new Event('change'));
+      byId('secondaryDownloadOnly').click();byId('secondarySileroThreshold').value='0.237';
+      byId('secondaryApply').click();
+    })()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
+    const downloadedDuration=await evaluate(`(async()=>{
+      const {wavFormat}=await import('./js/file-audio.mjs');
+      const {size,align,sampleRate}=await wavFormat(window.testDownloads[2]);
+      return Math.round(1000*size/align/sampleRate);
+    })()`);
+    assert.ok(downloadedDuration>5000);
+    assert.equal(downloadedDuration,Math.round(1000*Number(measured.text.slice(6))));
+
     // Capture hum locally, reload, then send a filtered crop without loading
     // either detector. The test tone has opposite polarity in stereo.
     await evaluate(`(async()=>{

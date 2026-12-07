@@ -6,12 +6,12 @@
   <meta name="referrer" content="no-referrer">
   <title>Whisper-clone</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=20261206-secondary-hum">
+  <link rel="stylesheet" href="style.css?v=20261207-silero-duration">
   <script defer src="vendor/ort/ort.min.js"></script>
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261206-secondary-hum"></script>
+  <script type="module" src="js/app.mjs?v=20261207-silero-duration"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -262,10 +262,22 @@
         <label for="secondaryDetector">Speech detector
           <select id="secondaryDetector"><option value="silero">Silero</option><option value="firered">FireRedVAD</option><option value="none">No VAD</option></select>
         </label>
-        <label id="secondarySensitivityLabel" for="secondarySensitivity">Sensitivity
+        <div id="secondarySileroControls" class="silero-threshold">
+          <div class="silero-threshold-label">
+            <label for="secondarySileroThreshold">Silero threshold</label>
+            <div class="silero-threshold-info">
+              <button type="button" aria-label="Silero sensitivity presets" aria-describedby="secondaryThresholdTip">?</button>
+              <span id="secondaryThresholdTip" role="tooltip">Default 0.30 · High 0.25 · Very high 0.20. Lower values make Silero more sensitive.</span>
+            </div>
+          </div>
+          <input id="secondarySileroThreshold" type="text" inputmode="decimal" value="0.30" autocomplete="off"
+            aria-describedby="secondaryThresholdTip secondaryThresholdError">
+        </div>
+        <label id="secondarySensitivityLabel" for="secondarySensitivity" hidden>Sensitivity
           <select id="secondarySensitivity"><option value="0">Default</option><option value="1">Higher</option><option value="2">Very high</option></select>
         </label>
       </div>
+      <p id="secondaryThresholdError" class="devices-message" role="status"></p>
       <label class="drive-import-option"><input id="secondaryRemoveHum" type="checkbox" disabled><span id="secondaryHumLabel">Remove saved hum</span></label>
     </fieldset>
     <fieldset id="secondaryCropOptions" class="drive-folder-options" hidden>
@@ -281,6 +293,7 @@
     <label class="drive-import-option"><input id="secondaryTranscribeOnly" type="checkbox"><span>Transcribe only</span></label>
     <label class="drive-import-option"><input id="secondaryWithDownload" type="checkbox" checked><span>WAV download + transcribe</span></label>
     <label class="drive-import-option"><input id="secondaryDownloadOnly" type="checkbox"><span>WAV download only</span></label>
+    <label class="drive-import-option"><input id="secondaryDurationOnly" type="checkbox"><span>Silero VAD duration only</span></label>
     </fieldset>
     <label class="drive-import-option"><input id="secondaryAutoExport" type="checkbox" aria-controls="secondaryExportOptions"><span>Automatically export after transcription</span></label>
     <fieldset id="secondaryExportOptions" class="drive-folder-options" hidden><legend>OneDrive destinations</legend>
@@ -289,7 +302,7 @@
       <label class="drive-import-option"><input id="secondaryExportTemp" type="checkbox" checked disabled><span>temp</span></label>
     </fieldset>
     <p id="secondaryExportError" class="devices-message" role="status"></p>
-    <p class="drive-import-help">No VAD keeps all audio in the selected range. Hum removal, when selected, applies to both the WAV and transcription. WAV download only runs locally and keeps the current transcript. Soniox transcribes each recording separately with speaker labels and the app joins the text.</p>
+    <p class="drive-import-help">No VAD keeps all audio in the selected range. Silero VAD duration only puts the total retained time in the output box. WAV download only runs locally and keeps the current transcript. Soniox transcribes each recording separately, and the app joins the text.</p>
     <div class="dialog-buttons"><button id="secondaryCancel" type="button">Cancel</button><button id="secondaryApply" class="primary" type="button">Merge and transcribe</button></div>
   </dialog>
   <dialog id="abortDialog" aria-labelledby="abortQuestion">

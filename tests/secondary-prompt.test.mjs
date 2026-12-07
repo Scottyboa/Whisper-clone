@@ -4,11 +4,11 @@ import { createSecondaryPrompt } from '../js/secondary-prompt.mjs';
 function element() {
   return {checked:false,textContent:'',open:false,listeners:new Map(),classList:{toggle(){}},
     addEventListener(type,fn){this.listeners.set(type,fn);},fire(type,event){return this.listeners.get(type)?.(event);},
-    showModal(){assert.equal(this.open,false);this.open=true;},close(){this.open=false;this.fire('close');},focus(){}};
+    showModal(){assert.equal(this.open,false);this.open=true;},close(){this.open=false;this.fire('close');},focus(){},setAttribute(){}};
 }
 function setup() {
-  const nodes=Object.fromEntries(['dialog','summary','transcribe','download','downloadOnly','autoExport','exportOptions','exportError',
-    'cropOptions','cropStart','cropEnd','cropError','detector','sensitivity','sensitivityLabel','removeHum','humLabel',
+  const nodes=Object.fromEntries(['dialog','summary','transcribe','download','downloadOnly','durationOnly','autoExport','exportOptions','exportError',
+    'cropOptions','cropStart','cropEnd','cropError','detector','sensitivity','sensitivityLabel','sileroControls','sileroThreshold','thresholdError','removeHum','humLabel',
     'apply','cancel','close'].map(name=>[name,element()]));
   nodes.folders=['Transcripts','translations','temp'].map(name=>({name,input:element(),defaultChecked:name!=='translations'}));
   return {...nodes,prompt:createSecondaryPrompt(nodes)};
@@ -152,12 +152,51 @@ test('hum removal needs a saved frequency, stays opt-in and works with every det
     assert.equal(h.detector.value, 'silero');
     h.detector.value = detector;
     h.detector.fire('change');
-    assert.equal(h.sensitivityLabel.hidden, detector === 'none');
+    assert.equal(h.sensitivityLabel.hidden, detector !== 'firered');
+    assert.equal(h.sileroControls.hidden, detector !== 'silero');
     h.sensitivity.value = '2';
     h.removeHum.checked = true;
     h.apply.fire('click');
     assert.deepEqual(await pending, {download:true,
-      processing:{detector, sensitivity:detector === 'none' ? 0 : 2, humFrequency:50}});
+      processing:{detector, ...(detector === 'firered' ? {sensitivity:2} : {}), humFrequency:50}});
   }
+});
+
+test('Silero uses a decimal threshold, validates it and accepts both decimal separators', async () => {
+  const h = setup(), pending = h.prompt('Files');
+  assert.equal(h.sileroThreshold.value, '0.30');
+  for (const value of ['', '0', '-0.1', '1.01', 'text', '0.2.2']) {
+    h.sileroThreshold.value = value;
+    h.sileroThreshold.fire('input');
+    assert.equal(h.apply.disabled, true);
+  }
+  h.sileroThreshold.value = '0,237';
+  h.sileroThreshold.fire('input');
+  assert.equal(h.apply.disabled, false);
+  h.apply.fire('click');
+  assert.deepEqual(await pending, {download:true, processing:{detector:'silero', sileroThreshold:.237}});
+});
+
+test('duration only forces Silero and releases the detector when switching outputs', async () => {
+  const h = setup(), pending = h.prompt('Files', undefined, 50);
+  h.detector.value = 'firered';
+  h.detector.fire('change');
+  h.durationOnly.checked = true;
+  h.durationOnly.fire('change');
+  assert.equal(h.detector.value, 'silero');
+  assert.equal(h.detector.disabled, true);
+  assert.equal(h.autoExport.disabled, true);
+  assert.equal(h.download.checked, false);
+  assert.equal(h.apply.textContent, 'Measure duration');
+  h.downloadOnly.checked = true;
+  h.downloadOnly.fire('change');
+  assert.equal(h.detector.disabled, false);
+  h.durationOnly.checked = true;
+  h.durationOnly.fire('change');
+  h.removeHum.checked = true;
+  h.sileroThreshold.value = '.17';
+  h.apply.fire('click');
+  assert.deepEqual(await pending, {download:false, transcribe:false, durationOnly:true,
+    processing:{detector:'silero', sileroThreshold:.17, humFrequency:50}});
 });
 

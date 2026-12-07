@@ -11,6 +11,7 @@ export const VAD_RULES = Object.freeze({
   preSpeechPadFrames: 2,
   minSpeechFrames: 3,
 });
+export const validSileroThreshold = value => Number.isFinite(value) && value > 0 && value <= 1;
 
 export function toPCM(samples) {
   const pcm = new Int16Array(samples.length);

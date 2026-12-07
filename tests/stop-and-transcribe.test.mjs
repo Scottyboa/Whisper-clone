@@ -24,6 +24,7 @@ function harness({ key = 'soniox-key', speech = true, timed = false, transcribe,
   const makeElement = () => ({
     value: '', checked: false, disabled: false, textContent: '', children: [], listeners: new Map(),
     classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute() {},
     addEventListener(name, fn) { this.listeners.set(name, fn); },
     append(...nodes) { this.children.push(...nodes); }, replaceChildren() { this.children=[]; },
     showModal() { this.open=true; },close() { this.open=false;this.listeners.get('close')?.(); },focus() {},

@@ -1,7 +1,7 @@
 import { renderSecondary, secondaryClips, secondaryNames } from './secondary-sections.mjs?v=20261206-secondary-hum';
 import { clockLabel } from './wav-timing.mjs?v=20261203-native-rate';
 import { prepareAudio } from './audio-import.mjs?v=20261206-secondary-hum';
-import { prepareManualAudio } from './manual-vad.mjs?v=20261206-secondary-hum';
+import { prepareManualAudio } from './manual-vad.mjs?v=20261207-silero-duration';
 import { CONFIG } from './config.mjs';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
 

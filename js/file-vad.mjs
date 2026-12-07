@@ -92,6 +92,7 @@ export async function keepDecodedAudio(prepared, chunks, progress = () => {}) {
 
 export async function trimDecodedAudio(prepared, chunks, processor, progress = () => {}) {
   const parts = [], ranges = [], buffered = [];
+  const {durationOnly} = prepared;
   let cursor = 0, kept = 0, reported = -1, sampleRate, channels, written = 0;
   const sourceOffset = prepared.wavCrop?.startFrame ?? 0;
   const nativeFrame = sample => Math.min(written, Math.round(sample * sampleRate / SAMPLE_RATE));
@@ -100,7 +101,7 @@ export async function trimDecodedAudio(prepared, chunks, processor, progress = (
       sampleRate ??= chunk.sampleRate;
       channels ??= chunk.channelData.length;
       if (chunk.channelData.length !== channels) throw new Error('The audio channel count changed.');
-      buffered.push({start:written, end:written + chunk.channelData[0].length, data:chunk.channelData});
+      if (!durationOnly) buffered.push({start:written, end:written + chunk.channelData[0].length, data:chunk.channelData});
       written += chunk.channelData[0].length;
       yield chunk;
     }
@@ -112,6 +113,7 @@ export async function trimDecodedAudio(prepared, chunks, processor, progress = (
     if (start < 0 || (previous && originalStart < previous[0] + previous[1]))
       throw new Error('VAD returned invalid speech boundaries.');
     if (end <= start) return;
+    if (durationOnly) { kept += end - start; return; }
     let copied = 0;
     for (const chunk of buffered) {
       const first = Math.max(start, chunk.start), last = Math.min(end, chunk.end);
@@ -127,7 +129,7 @@ export async function trimDecodedAudio(prepared, chunks, processor, progress = (
       cursor += item.frame.length;
       retain(await processor.process(item.frame));
       // Keep only source samples the detector could still emit as speech.
-      if (Array.isArray(processor.audioBuffer)) {
+      if (!durationOnly && Array.isArray(processor.audioBuffer)) {
         const first = nativeFrame(cursor - processor.audioBuffer.length * item.frame.length);
         while (buffered[0]?.end <= first) buffered.shift();
       }
@@ -135,6 +137,10 @@ export async function trimDecodedAudio(prepared, chunks, processor, progress = (
       if (percent !== reported) { reported = percent; progress(Math.min(.99, item.progress)); }
     }
     retain(processor.endSegment());
+    if (durationOnly) {
+      progress(1);
+      return {durationMs:kept ? kept * 1000 / sampleRate : 0};
+    }
     if (!kept) return { file: null, timing: null, empty: true };
     const result = preparedWav(prepared, parts, {sampleRate, channels}, ranges, kept, true);
     progress(1);

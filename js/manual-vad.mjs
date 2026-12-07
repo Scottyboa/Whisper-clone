@@ -28,7 +28,7 @@ async function decodeNative(file, requestedRate) {
 
 function createVADRunner() {
   if (typeof Worker === 'undefined') throw new Error('Audio preparation requires a browser with Web Worker support.');
-  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261206-secondary-hum', import.meta.url), {type:'module'});
+  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261207-silero-duration', import.meta.url), {type:'module'});
   let pending = null, closed = false;
   const finish = (error, result) => {
     const job = pending; pending = null;
@@ -81,11 +81,15 @@ export function createManualVADSession(processing = {}) {
 export async function prepareManualAudio(file, onStatus = () => {}, run = runVAD, processing = {}) {
   onStatus('Reading recording metadata…');
   const prepared = await prepareAudio(file, value => onStatus(`Reading recording metadata… ${Math.round(value * 100)}%`));
-  if (prepared.empty) return prepared;
+  if (prepared.empty) return processing.durationOnly ? {durationMs:0} : prepared;
   const useVAD = processing.detector !== 'none';
   const operation = useVAD ? 'Detecting speech' : processing.humFrequency === undefined ? 'Preparing audio' : 'Removing hum';
   onStatus(useVAD ? 'Loading speech detector…' : operation + '…');
   const result = await run(prepared, value => onStatus(`${operation}… ${Math.round(value * 100)}%`));
+  if (processing.durationOnly) {
+    if (!Number.isFinite(result?.durationMs) || result.durationMs < 0) throw new Error('Silero did not return a valid duration.');
+    return result;
+  }
   if (!result?.empty && (!result?.file || result.file.type !== 'audio/wav')) throw new Error('Audio preparation did not produce readable WAV audio. Nothing was uploaded.');
   return result;
 }

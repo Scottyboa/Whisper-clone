@@ -1,7 +1,7 @@
-import { createManualVADSession } from './manual-vad.mjs?v=20261206-secondary-hum';
+import { createManualVADSession } from './manual-vad.mjs?v=20261207-silero-duration';
 import { SAMPLE_RATE, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
 import { decodeFileChunks, wavFormat } from './file-audio.mjs?v=20261203-native-rate';
-import { vadFrames } from './file-vad.mjs?v=20261206-secondary-hum';
+import { vadFrames } from './file-vad.mjs?v=20261207-silero-duration';
 import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261206-secondary-hum';
 
 // All sources in one WAV need a common format. For mixed recordings, use
@@ -74,4 +74,19 @@ export async function mergeSecondaryRecordings(files, onStatus = () => {}, creat
   const file = await attachSecondary(clean, secondary, samples);
   onStatus(`Secondary rec · ${items.length} files processed · merged WAV ready`);
   return {file, secondary};
+}
+
+export async function measureSecondaryDuration(files, onStatus, wavCrop, processing) {
+  const items = sortSecondaryFiles(files);
+  if (wavCrop && items.length !== 1) throw new Error('Choose one WAV to crop.');
+  const session = createManualVADSession({...processing, detector:'silero', durationOnly:true});
+  let durationMs = 0;
+  try {
+    for (const [index, {file}] of items.entries()) {
+      const result = await session.prepare(file,
+        text => onStatus(`Secondary rec ${index + 1}/${items.length} · ${file.name} · ${text}`), false, wavCrop);
+      durationMs += result.durationMs;
+    }
+    return Math.round(durationMs);
+  } finally { session.close(); }
 }

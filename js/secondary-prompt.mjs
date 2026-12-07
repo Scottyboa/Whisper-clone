@@ -1,4 +1,4 @@
-import { clock } from './audio.mjs?v=20261203-native-rate';
+import { clock, VAD_RULES, validSileroThreshold } from './audio.mjs?v=20261207-silero-duration';
 import { validHumFrequency } from './hum-filter.mjs?v=20261206-secondary-hum';
 
 function readCropTime(value) {
@@ -8,11 +8,16 @@ function readCropTime(value) {
   return Math.round(((Number(hours || 0) * 60 + Number(minutes || 0)) * 60 + Number(seconds)) * 1000);
 }
 
-export function createSecondaryPrompt({dialog, summary, transcribe, download, downloadOnly, autoExport, exportOptions, exportError,
-  cropOptions, cropStart, cropEnd, cropError, detector, sensitivity, sensitivityLabel, removeHum, humLabel, folders, apply, cancel, close}) {
+export function createSecondaryPrompt({dialog, summary, transcribe, download, downloadOnly, durationOnly, autoExport, exportOptions, exportError,
+  cropOptions, cropStart, cropEnd, cropError, detector, sensitivity, sensitivityLabel, sileroControls, sileroThreshold, thresholdError,
+  removeHum, humLabel, folders, apply, cancel, close}) {
   let resolve = null, wav = null, savedHum;
-  const modes = [transcribe, download, downloadOnly];
+  const modes = [transcribe, download, downloadOnly, durationOnly];
   const chosen = () => folders.filter(folder => folder.input.checked).map(folder => folder.name);
+  const threshold = () => {
+    const value = sileroThreshold.value.trim();
+    return /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(value) ? Number(value.replace(',', '.')) : NaN;
+  };
   const crop = () => {
     if (!wav) return undefined;
     const start = readCropTime(cropStart.value), end = readCropTime(cropEnd.value);
@@ -24,20 +29,27 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     return { startFrame, endFrame, sampleRate:wav.sampleRate };
   };
   const update = () => {
-    sensitivity.disabled = sensitivityLabel.hidden = detector.value === 'none';
+    detector.disabled = durationOnly.checked;
+    if (durationOnly.checked) detector.value = 'silero';
+    sensitivity.disabled = sensitivityLabel.hidden = detector.value !== 'firered';
+    sileroThreshold.disabled = sileroControls.hidden = detector.value !== 'silero';
     const transcribing = transcribe.checked || download.checked;
-    const selected = transcribing || downloadOnly.checked;
-    if (downloadOnly.checked) autoExport.checked = false;
+    const selected = transcribing || downloadOnly.checked || durationOnly.checked;
+    if (downloadOnly.checked || durationOnly.checked) autoExport.checked = false;
     const exporting = transcribing && autoExport.checked;
     autoExport.disabled = !transcribing;
     exportOptions.hidden = !exporting;
     folders.forEach(folder => { folder.input.disabled = !exporting; });
     const missingFolder = exporting && !chosen().length;
     const invalidCrop = selected && crop() === null;
-    apply.disabled = missingFolder || invalidCrop;
+    const invalidThreshold = selected && !sileroThreshold.disabled && !validSileroThreshold(threshold());
+    apply.disabled = missingFolder || invalidCrop || invalidThreshold;
     exportError.textContent = missingFolder ? 'Choose at least one OneDrive destination, or turn off automatic export.' : '';
     cropError.textContent = invalidCrop ? 'Enter a Start before End, within the WAV duration.' : '';
-    apply.textContent = downloadOnly.checked ? 'Merge and download' : transcribing ? 'Merge and transcribe' : 'Exit';
+    thresholdError.textContent = invalidThreshold ? 'Enter a Silero threshold greater than 0 and at most 1.' : '';
+    sileroThreshold.setAttribute('aria-invalid', String(invalidThreshold));
+    apply.textContent = durationOnly.checked ? 'Measure duration' :
+      downloadOnly.checked ? 'Merge and download' : transcribing ? 'Merge and transcribe' : 'Exit';
     apply.classList.toggle('primary', selected);
   };
   const finish = value => {
@@ -52,6 +64,7 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
   }
   autoExport.addEventListener('change', update);
   detector.addEventListener('change', update);
+  sileroThreshold.addEventListener('input', update);
   cropStart.addEventListener('input', update);
   cropEnd.addEventListener('input', update);
   folders.forEach(folder => folder.input.addEventListener('change', update));
@@ -61,15 +74,19 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
     if (!modes.some(input => input.checked)) { finish(null); return; }
     const wavCrop = crop();
     const humFrequency = !removeHum.disabled && removeHum.checked ? savedHum : undefined;
-    const vadSensitivity = detector.value === 'none' ? 0 : Number(sensitivity.value);
+    const processing = {detector:detector.value};
+    if (detector.value === 'firered') processing.sensitivity = Number(sensitivity.value);
+    if (detector.value === 'silero' && threshold() !== VAD_RULES.positiveSpeechThreshold)
+      processing.sileroThreshold = threshold();
+    if (humFrequency !== undefined) processing.humFrequency = humFrequency;
     finish({
       download: downloadOnly.checked || download.checked,
-      ...(downloadOnly.checked ? {transcribe:false} : {}),
+      ...(downloadOnly.checked || durationOnly.checked ? {transcribe:false} : {}),
+      ...(durationOnly.checked ? {durationOnly:true} : {}),
       ...(autoExport.checked ? {exportFolders:chosen()} : {}),
       ...(wavCrop ? {wavCrop} : {}),
-      ...(detector.value !== 'silero' || vadSensitivity || humFrequency !== undefined
-        ? {processing:{detector:detector.value, sensitivity:vadSensitivity,
-          ...(humFrequency === undefined ? {} : {humFrequency})}} : {}),
+      ...(detector.value !== 'silero' || processing.sileroThreshold !== undefined || humFrequency !== undefined
+        ? {processing} : {}),
     });
   });
   cancel.addEventListener('click', () => finish(null));
@@ -92,9 +109,10 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
       (wav.durationMs % 1000 ? `.${String(wav.durationMs % 1000).padStart(3, '0')}` : '') : '';
     savedHum = humFrequency;
     detector.value = 'silero'; sensitivity.value = '0';
+    sileroThreshold.value = VAD_RULES.positiveSpeechThreshold.toFixed(2);
     removeHum.checked = false; removeHum.disabled = !validHumFrequency(savedHum);
     humLabel.textContent = removeHum.disabled ? 'Remove saved hum (capture hum first)' : `Remove saved hum (${savedHum} Hz)`;
-    transcribe.checked = false; download.checked = true; downloadOnly.checked = false; autoExport.checked = false;
+    transcribe.checked = false; download.checked = true; downloadOnly.checked = false; durationOnly.checked = false; autoExport.checked = false;
     folders.forEach(folder => { folder.input.checked = !!folder.defaultChecked; });
     update();
     return new Promise(done => { resolve = done; dialog.showModal(); apply.focus(); });

@@ -1,20 +1,23 @@
-import { VAD_RULES } from './audio.mjs?v=20261203-native-rate';
+import { VAD_RULES, validSileroThreshold } from './audio.mjs?v=20261207-silero-duration';
 import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261206-secondary-hum';
-import { keepDecodedAudio, trimDecodedAudio } from './file-vad.mjs?v=20261206-secondary-hum';
+import { keepDecodedAudio, trimDecodedAudio } from './file-vad.mjs?v=20261207-silero-duration';
 import { removeHum } from './hum-filter.mjs?v=20261206-secondary-hum';
 
 let nativeResolve, nativeReject, modelPromise;
-const thresholds = {
-  silero:[[VAD_RULES.positiveSpeechThreshold, VAD_RULES.negativeSpeechThreshold], [.25, .20], [.20, .15]],
-  firered:[[.40, .30], [.30, .23], [.20, .15]],
-};
-async function getProcessor(detector, sensitivity) {
+const fireRedThresholds = [[.40, .30], [.30, .23], [.20, .15]];
+async function getProcessor(detector, sensitivity, sileroThreshold) {
   if (!modelPromise) modelPromise = (async () => {
-    const [positiveSpeechThreshold, negativeSpeechThreshold] = thresholds[detector][sensitivity];
-    const rules = {...VAD_RULES, positiveSpeechThreshold, negativeSpeechThreshold};
     if (detector === 'firered') {
+      const [positiveSpeechThreshold, negativeSpeechThreshold] = fireRedThresholds[sensitivity];
       const { createFireRedProcessor } = await import('./firered-vad.mjs?v=20261206-secondary-hum');
-      return createFireRedProcessor(rules);
+      return createFireRedProcessor({...VAD_RULES, positiveSpeechThreshold, negativeSpeechThreshold});
+    }
+    const rules = {...VAD_RULES};
+    if (sileroThreshold !== undefined) {
+      if (!validSileroThreshold(sileroThreshold)) throw new Error('Invalid Silero threshold.');
+      rules.positiveSpeechThreshold = sileroThreshold;
+      const gap = VAD_RULES.positiveSpeechThreshold - VAD_RULES.negativeSpeechThreshold;
+      rules.negativeSpeechThreshold = Math.max(sileroThreshold / 2, sileroThreshold - gap);
     }
     await import('../vendor/ort/ort.min.js');
     await import('../vendor/vad/bundle.min.js');
@@ -37,8 +40,8 @@ self.onmessage = async ({ data }) => {
   }
   try {
     const {prepared} = data;
-    const {detector = 'silero', sensitivity = 0, humFrequency} = prepared;
-    const processor = detector === 'none' ? null : await getProcessor(detector, sensitivity);
+    const {detector = 'silero', sensitivity = 0, sileroThreshold, humFrequency} = prepared;
+    const processor = detector === 'none' ? null : await getProcessor(detector, sensitivity, sileroThreshold);
     const decodeOther = sampleRate => new Promise((resolve, reject) => {
       nativeResolve = resolve; nativeReject = reject; self.postMessage({ decodeNative: true, sampleRate });
     });

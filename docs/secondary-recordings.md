@@ -21,8 +21,7 @@ With one PCM or IEEE float WAV selected, the same dialog offers **Crop audio**.
 Start and End are positions within the file, with the whole file selected by
 default. Use MM:SS or HH:MM:SS, with optional fractional seconds. The decoder
 reads only the selected sample range before hum removal or speech detection. For filenames with second-precision start times, the transcript and generated WAV metadata include the original
-sample positions, including the crop offset. This works in all three processing
-modes.
+sample positions, including the crop offset.
 
 Use **Capture hum** with a hum-only WAV of at least two seconds. The browser
 measures the strongest narrow peak from up to the first eight seconds between
@@ -31,9 +30,11 @@ off by default. When enabled, it applies a notch filter to each source after
 cropping and before speech detection. The filtered samples go to the WAV
 download and Soniox. The capture WAV is not uploaded.
 
-Choose **Silero** (default), **FireRedVAD**, or **No VAD**. Silero and FireRedVAD
-have Default, Higher, and Very high sensitivity settings. No VAD retains all
-audio in the selected range, and works with or without hum removal.
+Choose **Silero** (default), **FireRedVAD**, or **No VAD**. Enter a Silero
+threshold greater than 0 and at most 1. Default is 0.30, High is 0.25, and
+Very high is 0.20. Lower thresholds make Silero more sensitive. FireRedVAD
+uses a sensitivity dropdown. No VAD retains all audio in the selected range,
+and works with or without hum removal.
 FireRedVAD downloads the pinned [FireRedTeam streaming model](https://github.com/FireRedTeam/FireRedVAD)
 and ONNX Runtime Web when selected. The detector runs locally in the browser.
 
@@ -43,7 +44,7 @@ about 6 dB boost. Downloads and transcription share the same completed processed
 audio, with source metadata intact.
 The setting is captured when confirming the Secondary rec options.
 
-The options prompt offers three mutually exclusive output checkboxes:
+The options prompt offers four mutually exclusive output checkboxes:
 
 - Transcribe only: merge and transcribe without a WAV download.
 - WAV download + transcribe: the same processing plus a merged WAV
@@ -53,8 +54,12 @@ The options prompt offers three mutually exclusive output checkboxes:
   needed. Existing transcript text, its export name and speaker-label choice
   are preserved. The merged WAV stays selected for later manual processing,
   with its filename dates and source metadata intact. When using VAD, an entirely silent batch downloads nothing. Failures restore the controls without a partial download.
+- Silero VAD duration only: run Silero with the chosen threshold and show the
+  total retained time across the selection in the output box as HH:MM:SS.mmm.
+  Cropping and optional hum removal still apply. This mode runs locally and
+  creates no WAV, Soniox job, or OneDrive export.
 
-Selecting one clears the other two. Transcription modes require a Soniox key;
+Selecting one clears the other choices. Transcription modes require a Soniox key;
 the download-only action is **Merge and download**. With no mode selected, the
 action button becomes Exit. Cancel, the red close button and Escape also dismiss
 the prompt without processing. The two transcription modes keep
