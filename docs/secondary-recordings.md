@@ -31,8 +31,8 @@ cropping and before speech detection. The filtered samples go to the WAV
 download and Soniox. The capture WAV is not uploaded.
 
 Choose **Silero** (default), **FireRedVAD**, or **No VAD**. Enter a Silero
-threshold greater than 0 and at most 1. Default is 0.30, High is 0.25, and
-Very high is 0.20. Lower thresholds make Silero more sensitive. FireRedVAD
+threshold greater than 0 and at most 1. The default for Secondary rec is
+0.025. Lower thresholds make Silero more sensitive. FireRedVAD
 uses a sensitivity dropdown. No VAD retains all audio in the selected range,
 and works with or without hum removal.
 FireRedVAD downloads the pinned [FireRedTeam streaming model](https://github.com/FireRedTeam/FireRedVAD)

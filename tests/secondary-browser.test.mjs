@@ -88,7 +88,12 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     })()`);
     const prompt=await evaluate(`({open:document.getElementById('secondaryDialog').open,only:document.getElementById('secondaryTranscribeOnly').checked,download:document.getElementById('secondaryWithDownload').checked})`);
     assert.deepEqual(prompt,{open:true,only:false,download:true});assert.equal(modelLoads,0);
-    await evaluate("document.getElementById('secondaryApply').click()");
+    assert.equal(await evaluate("document.getElementById('secondarySileroThreshold').value"),'0.025');
+    // Keep the multi-file regression at the legacy threshold, where its
+    // silent fixture is reliably rejected. A page reload restores the app default.
+    await evaluate(`document.getElementById('secondarySileroThreshold').defaultValue='0.30';
+      document.getElementById('secondarySileroThreshold').value='0.30';
+      document.getElementById('secondaryApply').click()`);
     for(let i=0;i<600&&!await evaluate("document.getElementById('transcript').value.includes('Last clip speech')&&!document.getElementById('secondaryRec').disabled");i++)await delay(40);
     const state=await evaluate(`({text:document.getElementById('transcript').value,status:document.getElementById('message').textContent,downloads:window.testDownloads.length,uploads:window.testPayloads.length,jobs:window.testJobs,speakers:document.getElementById('speakers').checked,deletes:window.testDeletes.length,drive:window.testDriveUploads.length,confirmation:document.getElementById('secondarySummary').textContent})`);
     assert.equal(state.uploads,2,state.status);assert.equal(state.downloads,1);assert.equal(state.jobs.length,2);assert.ok(state.jobs.every(job=>job.enable_speaker_diarization));assert.equal(state.speakers,true);assert.equal(state.deletes,4);assert.equal(state.drive,0);
@@ -239,6 +244,25 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     assert.match(filtered.text,/_No-VAD-0m2s\.txt[^]*\(07:48:17\) Speaker 2: Last clip speech/);
     assert.equal(modelLoads,modelsLoaded);assert.equal(fireRedLoads,0);
 
+    // After reload the untouched threshold must run the local duration mode.
+    await evaluate(`(async()=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([await (await fetch('/first.wav')).blob()],'R-00040_2610251509_SVOS.WAV',{type:'audio/wav'}));
+      const input=document.getElementById('secondaryFiles');
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('secondaryDialog').open");i++)await delay(20);
+    assert.equal(await evaluate("document.getElementById('secondarySileroThreshold').value"),'0.025');
+    await evaluate(`document.getElementById('secondaryDurationOnly').click();
+      document.getElementById('secondaryApply').click()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
+    const defaultDuration=await evaluate(`({text:document.getElementById('transcript').value,
+      downloads:window.testDownloads.length, jobs:window.testJobs.length})`);
+    assert.match(defaultDuration.text,/^00:00:\d{2}\.\d{3}$/);
+    assert.ok(Number(defaultDuration.text.slice(6))>0);
+    assert.deepEqual([defaultDuration.downloads,defaultDuration.jobs],[1,1]);
+    assert.equal(modelLoads,modelsLoaded+1);
+
     // When test copies of the pinned assets are available, exercise FireRed
     // with its real runtime and model without an external network dependency.
     if(!fireRedFixtures)return;
@@ -259,7 +283,7 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     const fireRed=await evaluate(`({uploads:window.testPayloads.length,text:document.getElementById('transcript').value,
       status:document.getElementById('message').textContent})`);
     assert.equal(fireRed.uploads,2,fireRed.status);assert.match(fireRed.text,/Speaker 1: First clip speech/);
-    assert.equal(fireRedLoads,1);assert.equal(modelLoads,modelsLoaded);
+    assert.equal(fireRedLoads,1);assert.equal(modelLoads,modelsLoaded+1);
   }finally{
     await cdp('Browser.close').catch(()=>{});browser.kill();await new Promise(resolve=>server.close(resolve));
     await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:100});

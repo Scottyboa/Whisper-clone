@@ -11,7 +11,7 @@
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261207-silero-duration"></script>
+  <script type="module" src="js/app.mjs?v=20261207-secondary-threshold"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -267,10 +267,10 @@
             <label for="secondarySileroThreshold">Silero threshold</label>
             <div class="silero-threshold-info">
               <button type="button" aria-label="Silero sensitivity presets" aria-describedby="secondaryThresholdTip">?</button>
-              <span id="secondaryThresholdTip" role="tooltip">Default 0.30 · High 0.25 · Very high 0.20. Lower values make Silero more sensitive.</span>
+              <span id="secondaryThresholdTip" role="tooltip">Default 0.025. Previous presets were Standard 0.30, High 0.25, and Very high 0.20. Lower values make Silero more sensitive.</span>
             </div>
           </div>
-          <input id="secondarySileroThreshold" type="text" inputmode="decimal" value="0.30" autocomplete="off"
+          <input id="secondarySileroThreshold" type="text" inputmode="decimal" value="0.025" autocomplete="off"
             aria-describedby="secondaryThresholdTip secondaryThresholdError">
         </div>
         <label id="secondarySensitivityLabel" for="secondarySensitivity" hidden>Sensitivity

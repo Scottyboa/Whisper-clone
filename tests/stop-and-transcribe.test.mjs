@@ -69,6 +69,7 @@ function harness({ key = 'soniox-key', speech = true, timed = false, transcribe,
     document: {visibilityState:'visible',getElementById:el,querySelector:makeElement,createElement:makeElement,createTextNode:text=>({text}),addEventListener() {}},
     window: {opener:null,addEventListener() {}}, location: {}, navigator: {wakeLock}, setInterval() {}, confirm:()=>true,
   });
+  el('secondarySileroThreshold').defaultValue = '0.025';
   vm.runInContext(app,context);
   const defaultEnhancement=el('audioEnhancement').checked;
   // Existing byte-for-byte regression cases exercise the explicit opt-out.

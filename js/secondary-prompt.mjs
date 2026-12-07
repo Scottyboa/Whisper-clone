@@ -109,7 +109,7 @@ export function createSecondaryPrompt({dialog, summary, transcribe, download, do
       (wav.durationMs % 1000 ? `.${String(wav.durationMs % 1000).padStart(3, '0')}` : '') : '';
     savedHum = humFrequency;
     detector.value = 'silero'; sensitivity.value = '0';
-    sileroThreshold.value = VAD_RULES.positiveSpeechThreshold.toFixed(2);
+    sileroThreshold.value = sileroThreshold.defaultValue;
     removeHum.checked = false; removeHum.disabled = !validHumFrequency(savedHum);
     humLabel.textContent = removeHum.disabled ? 'Remove saved hum (capture hum first)' : `Remove saved hum (${savedHum} Hz)`;
     transcribe.checked = false; download.checked = true; downloadOnly.checked = false; durationOnly.checked = false; autoExport.checked = false;
