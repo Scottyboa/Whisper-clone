@@ -3,9 +3,9 @@
 Use **Secondary rec** to select up to 1,000 files. A selection can mix these
 filename formats.
 
-- Date and time, such as `2026-12-02 23-09-48.mp3` or
-  `2026-12-02 23-09-48.wav`. Colon, slash, underscore, and dot separators in
-  the time are also recognized. File decoding uses the existing audio support.
+- Date and time, such as `2026-12-02 23-09-48.mp3`,
+  `2026-12-02 23-09-48.wav`, or `2026-12-08 002200.mp3`. The time can also use
+  colons, slashes, underscores, or dots. File decoding uses the existing audio support.
 - Unix timestamp in seconds, such as `1796280496.WAV`. The number is the recording start time.
 - Recorder sequence and minute, such as `R-00058_2610251719_SVOS.WAV` or
   `R-00059_2610252019_REC.WAV`.

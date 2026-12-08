@@ -82,7 +82,7 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
       if (!document.getElementById('awake').checked || document.getElementById('audioEnhancement').checked) throw new Error('Wrong startup defaults');
       document.getElementById('speakers').checked=false;
       const transfer=new DataTransfer();
-      for(const [path,name] of [['last.mp3','2026-10-25 20-19-48.mp3'],['silent.wav','R-00041_2610251511_SVOS.WAV'],['first.wav','R-00040_2610251509_SVOS.WAV']])
+      for(const [path,name] of [['last.mp3','2026-10-25 201948.mp3'],['silent.wav','R-00041_2610251511_SVOS.WAV'],['first.wav','R-00040_2610251509_SVOS.WAV']])
         transfer.items.add(new File([await(await fetch('/'+path)).blob()],name,{type:path.endsWith('.mp3')?'audio/mpeg':'audio/wav'}));
       const input=document.getElementById('secondaryFiles');input.files=transfer.files;input.dispatchEvent(new Event('change'));
     })()`);

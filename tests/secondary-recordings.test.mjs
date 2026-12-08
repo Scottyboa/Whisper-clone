@@ -164,6 +164,9 @@ test('date-and-time filenames support recorder separators and validate seconds',
   }
   for (const name of ['2026-12-02 23-09-60.mp3','2026-02-29 23-09-48.wav','2026-12-02 23-09-48.exe'])
     assert.throws(()=>secondarySource(name));
+  const compact = '2026-12-08 002200.mp3';
+  assert.deepEqual(secondarySource(compact),{name:compact,date:'2026-12-08',time:'00:22:00',sequence:0});
+  assert.throws(()=>secondarySource('2026-12-08 246000.mp3'),/Invalid date or time/);
 });
 
 test('mixed recordings keep original speaker clocks through WAV download and a second VAD pass',async()=>{

@@ -22,9 +22,11 @@ function recorderSource(name) {
   }
   // Interpret explicit date-and-time labels as written, using UTC for arithmetic.
   const legacy = /^R-(\d{1,12})_(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_(?:SVOS|REC)\.wav$/i.exec(name || '');
-  const stamped = /^(20\d{2})-(\d{2})-(\d{2})[ T_-](\d{2})[:/._-](\d{2})[:/._-](\d{2})\.(?:wav|mp3|flac|m4a|aac|ogg|opus|webm|mp4)$/i.exec(name || '');
-  if (!legacy && !stamped) throw new Error(`Unsupported secondary filename: ${name}. Expected a name like 1796280496.WAV, R-00001_2612022309_REC.WAV, or 2026-12-02 23-09-48.mp3.`);
-  const [, yyyy, mm, dd, hh, min, sec] = stamped || [null, `20${legacy[2]}`, ...legacy.slice(3), '00'];
+  const stamped = /^(20\d{2})-(\d{2})-(\d{2})[ T_-](\d{6}|\d{2}[:/._-]\d{2}[:/._-]\d{2})\.(?:wav|mp3|flac|m4a|aac|ogg|opus|webm|mp4)$/i.exec(name || '');
+  if (!legacy && !stamped) throw new Error(`Unsupported secondary filename: ${name}. Expected a name like 1796280496.WAV, R-00001_2612022309_REC.WAV, 2026-12-02 23-09-48.mp3, or 2026-12-08 002200.mp3.`);
+  const [yyyy, mm, dd, hh, min, sec] = stamped
+    ? [...stamped.slice(1, 4), ...stamped[4].match(/\d{2}/g)]
+    : [`20${legacy[2]}`, ...legacy.slice(3), '00'];
   const year = Number(yyyy), month = Number(mm), day = Number(dd);
   const at = Date.UTC(year, month - 1, day, Number(hh), Number(min), Number(sec));
   const date = new Date(at);
