@@ -80,13 +80,15 @@ export async function measureSecondaryDuration(files, onStatus, wavCrop, process
   const items = sortSecondaryFiles(files);
   if (wavCrop && items.length !== 1) throw new Error('Choose one WAV to crop.');
   const session = createManualVADSession({...processing, detector:'silero', durationOnly:true});
-  let durationMs = 0;
+  const durations = [];
+  let totalMs = 0;
   try {
     for (const [index, {file}] of items.entries()) {
-      const result = await session.prepare(file,
+      const {durationMs} = await session.prepare(file,
         text => onStatus(`Secondary rec ${index + 1}/${items.length} · ${file.name} · ${text}`), false, wavCrop);
-      durationMs += result.durationMs;
+      durations.push({name:file.name, durationMs});
+      totalMs += durationMs;
     }
-    return Math.round(durationMs);
+    return {totalMs, durations};
   } finally { session.close(); }
 }

@@ -11,7 +11,7 @@
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261207-secondary-threshold"></script>
+  <script type="module" src="js/app.mjs?v=20261209-secondary-duration-breakdown"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -302,7 +302,7 @@
       <label class="drive-import-option"><input id="secondaryExportTemp" type="checkbox" checked disabled><span>temp</span></label>
     </fieldset>
     <p id="secondaryExportError" class="devices-message" role="status"></p>
-    <p class="drive-import-help">No VAD keeps all audio in the selected range. Silero VAD duration only puts the total retained time in the output box. WAV download only runs locally and keeps the current transcript. Soniox transcribes each recording separately, and the app joins the text.</p>
+    <p class="drive-import-help">No VAD keeps all audio in the selected range. Silero VAD duration only shows the total retained time and, for multiple files, the time for each file. WAV download only runs locally and keeps the current transcript. Soniox transcribes each recording separately, and the app joins the text.</p>
     <div class="dialog-buttons"><button id="secondaryCancel" type="button">Cancel</button><button id="secondaryApply" class="primary" type="button">Merge and transcribe</button></div>
   </dialog>
   <dialog id="abortDialog" aria-labelledby="abortQuestion">

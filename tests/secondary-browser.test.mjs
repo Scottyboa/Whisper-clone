@@ -166,8 +166,8 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     assert.equal(local.textUnchanged,true);assert.equal(local.speakers,false);
     assert.deepEqual(local.sources,['15:09','15:11','20:19:48']);assert.ok(local.ranges>=2);
 
-    // Measure with a custom Silero threshold and no Soniox key. The text
-    // must be exactly the duration of a subsequent WAV using that threshold.
+    // Measure with a custom Silero threshold and no Soniox key. Compare the
+    // total and each source duration with a WAV using the same threshold.
     await evaluate(`(()=>{
       const byId=id=>document.getElementById(id);
       byId('secondaryFiles').dispatchEvent(new Event('change'));
@@ -180,7 +180,13 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
     const measured=await evaluate(`({text:document.getElementById('transcript').value, downloads:window.testDownloads.length,
       jobs:window.testJobs.length, drive:window.testDriveUploads.length})`);
-    assert.match(measured.text,/^00:00:\d{2}\.\d{3}$/);
+    const [totalLine, blank, firstLine, silentLine, lastLine, ...extraLines]=measured.text.split('\n');
+    assert.match(totalLine,/^Total: 00:00:\d{2}\.\d{3}$/);
+    assert.equal(blank,'');
+    assert.match(firstLine,/^R-00040_2610251509_SVOS\.WAV — 00:00:\d{2}\.\d{3}$/);
+    assert.equal(silentLine,'R-00041_2610251511_SVOS.WAV — 00:00:00.000');
+    assert.match(lastLine,/^2026-10-25 201948\.mp3 — 00:00:\d{2}\.\d{3}$/);
+    assert.deepEqual(extraLines,[]);
     assert.deepEqual([measured.downloads,measured.jobs,measured.drive],[2,6,1]);
     await evaluate(`(()=>{
       const byId=id=>document.getElementById(id);
@@ -190,12 +196,31 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     })()`);
     for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
     const downloadedDuration=await evaluate(`(async()=>{
-      const {wavFormat}=await import('./js/file-audio.mjs');
-      const {size,align,sampleRate}=await wavFormat(window.testDownloads[2]);
-      return Math.round(1000*size/align/sampleRate);
+      const {readSecondary}=await import('./js/secondary-sections.mjs');
+      const {secondary:{sampleRate,sources,ranges}}=await readSecondary(window.testDownloads[2]);
+      const durations=sources.map(()=>0);
+      for(const [,length,source] of ranges) durations[source]+=length;
+      return durations.map(samples=>1000*samples/sampleRate);
     })()`);
-    assert.ok(downloadedDuration>5000);
-    assert.equal(downloadedDuration,Math.round(1000*Number(measured.text.slice(6))));
+    const totalDownloaded=downloadedDuration.reduce((sum, ms)=>sum+ms,0);
+    assert.ok(totalDownloaded>5000);
+    const outputMs=line=>Math.round(1000*Number(line.slice(-6)));
+    assert.equal(Math.round(totalDownloaded),outputMs(totalLine));
+    [firstLine,silentLine,lastLine].forEach((line,index)=>
+      assert.ok(Math.abs(outputMs(line)-downloadedDuration[index])<=1,line));
+
+    // The single-file result keeps its original one-line format.
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id), input=byId('secondaryFiles');
+      const transfer=new DataTransfer();
+      transfer.items.add([...input.files].find(file=>file.name.startsWith('R-00041')));
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('secondaryDialog').open");i++)await delay(20);
+    await evaluate(`document.getElementById('secondaryDurationOnly').click();
+      document.getElementById('secondaryApply').click()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
+    assert.equal(await evaluate("document.getElementById('transcript').value"),'00:00:00.000');
 
     // Capture hum locally, reload, then send a filtered crop without loading
     // either detector. The test tone has opposite polarity in stereo.

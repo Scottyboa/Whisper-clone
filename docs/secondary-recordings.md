@@ -56,6 +56,8 @@ The options prompt offers four mutually exclusive output checkboxes:
   with its filename dates and source metadata intact. When using VAD, an entirely silent batch downloads nothing. Failures restore the controls without a partial download.
 - Silero VAD duration only: run Silero with the chosen threshold and show the
   total retained time across the selection in the output box as HH:MM:SS.mmm.
+  For multiple files, each filename and its retained time appear beneath the
+  total in recording order, including files with zero retained audio.
   Cropping and optional hum removal still apply. This mode runs locally and
   creates no WAV, Soniox job, or OneDrive export.
 

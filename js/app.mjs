@@ -7,7 +7,7 @@ import { MailControl } from './graph.mjs?v=20261023-upload1';
 import { loadGoogle, importSonioxKey } from './drive.mjs';
 import { transcribeFile } from './soniox.mjs?v=20261207-silero-duration';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
-import { mergeSecondaryRecordings, measureSecondaryDuration } from './secondary-recordings.mjs?v=20261207-silero-duration';
+import { mergeSecondaryRecordings, measureSecondaryDuration } from './secondary-recordings.mjs?v=20261209-secondary-duration-breakdown';
 import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261206-secondary-hum';
 import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
 import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261207-secondary-threshold';
@@ -24,6 +24,11 @@ import { copyText } from './clipboard.mjs?v=20261101-copy1';
 // recorder, alter the URL, or consume the authorization code in this popup.
 const callbackPopup = window.opener && /(?:^|[?#&])(?:code|error)=/.test(location.hash || location.search);
 if (!callbackPopup) bootstrap();
+
+function formatDurationMs(durationMs) {
+  const ms = Math.round(durationMs);
+  return `${clock(ms)}.${String(ms % 1000).padStart(3, '0')}`;
+}
 
 function bootstrap() {
   const $ = id => document.getElementById(id);
@@ -455,9 +460,11 @@ function bootstrap() {
     const status = $('secondaryStatus');
     try {
       if (batch.durationOnly) {
-        const ms = await measureSecondaryDuration(batch.files, text => message(text), batch.wavCrop, batch.processing);
+        const {totalMs, durations} = await measureSecondaryDuration(batch.files, text => message(text), batch.wavCrop, batch.processing);
         if (pageClosing) return;
-        $('transcript').value = `${clock(ms)}.${String(ms % 1000).padStart(3, '0')}`;
+        const total = formatDurationMs(totalMs);
+        $('transcript').value = durations.length === 1 ? total :
+          [`Total: ${total}`, '', ...durations.map(({name, durationMs}) => `${name} — ${formatDurationMs(durationMs)}`)].join('\n');
         transcriptFilename = null; updateDrive(); message();
         return;
       }
