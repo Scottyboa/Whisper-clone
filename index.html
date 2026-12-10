@@ -6,12 +6,12 @@
   <meta name="referrer" content="no-referrer">
   <title>Whisper-clone</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=20261207-silero-duration">
+  <link rel="stylesheet" href="style.css?v=20261210-drive-import-dates">
   <script defer src="vendor/ort/ort.min.js"></script>
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261209-secondary-duration-breakdown"></script>
+  <script type="module" src="js/app.mjs?v=20261210-drive-import-dates"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -215,7 +215,7 @@
         <p>The app uses its own OneDrive app folder. <strong>Original (Transcripts)</strong>, <strong>translations</strong> and <strong>temp</strong> hold saved text; <strong>DeviceControl</strong> contains temporary device status, commands and replies. Audio downloads are saved locally, not uploaded to OneDrive by this app.</p>
         <table class="guide-table"><thead><tr><th scope="col">Button</th><th scope="col">What happens</th></tr></thead><tbody>
           <tr><th scope="row">EX.Drive</th><td>Choose one or more folders: Original (Transcripts), translations and temp. Saves the current text to each selected folder as a new timestamped TXT. Stop and transcribe automatically saves to both Original and temp, using the recording interval and VAD duration.</td></tr>
-          <tr><th scope="row">Imp. Drive</th><td>Choose which folders to import. Then choose insert COMPLETE.txt into the transcript field, download ZIP, or both. These two output options are checked by default. Multiple folders are combined with folder headings; the ZIP preserves each folder and includes a combined COMPLETE.txt. Inserting replaces the current transcript field. With no folders or no output options selected, the button becomes Exit. The red × also closes the prompt.</td></tr>
+          <tr><th scope="row">Imp. Drive</th><td>Choose folders and whether to insert COMPLETE.txt, download a ZIP, or both. Both outputs are selected by default. The optional From and To dates filter the inserted text by when each file was created in OneDrive, using your device’s time zone and including both dates. The ZIP contains all files in the selected folders. Inserting replaces the current transcript field. With no folders or output options selected, the button becomes Exit. The red × also closes the prompt.</td></tr>
           <tr><th scope="row">Clear Drive</th><td>Choose which folders to clear, then confirm deletion. Deletes only TXT files directly inside those folders. Unselected folders, subfolders, other files and device status are kept.</td></tr>
         </tbody></table>
         <p>COMPLETE.txt is assembled during import from the saved text files in chronological order. The imported individual text copies and COMPLETE.txt include filename headings above their text.</p>
@@ -249,6 +249,15 @@
     <fieldset id="driveImportOutputs" class="drive-folder-options"><legend>Import output</legend>
       <label class="drive-import-option"><input id="driveImportPaste" type="checkbox" checked><span>Insert COMPLETE.txt into the transcript field</span></label>
       <label class="drive-import-option"><input id="driveImportZip" type="checkbox" checked><span>Download the ZIP file</span></label>
+    </fieldset>
+    <fieldset id="driveImportDates" class="drive-folder-options" aria-describedby="driveImportDateHelp" hidden>
+      <legend>Export dates (optional)</legend>
+      <div class="drive-import-date-fields">
+        <label>From <input id="driveImportFrom" type="date" max="9999-12-31" aria-describedby="driveImportDateError"></label>
+        <label>To <input id="driveImportTo" type="date" max="9999-12-31" aria-describedby="driveImportDateError"></label>
+      </div>
+      <p id="driveImportDateHelp" class="drive-import-help">Both dates are included. Dates use your device’s time zone and apply to the inserted text. The ZIP includes all files.</p>
+      <p id="driveImportDateError" class="drive-import-date-error" role="status" hidden></p>
     </fieldset>
     <p id="driveImportHelp" class="drive-import-help">Inserting COMPLETE.txt replaces the current transcript.</p>
     <div class="dialog-buttons"><button id="driveImportApply" class="primary" type="button">Import</button></div>

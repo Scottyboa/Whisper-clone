@@ -1,5 +1,5 @@
 import { Recorder } from './recorder.mjs?v=20261203-native-rate';
-import { createDriveImportPrompt } from './drive-import-prompt.mjs?v=20261018-folders1';
+import { createDriveImportPrompt } from './drive-import-prompt.mjs?v=20261210-drive-import-dates';
 import { DeviceControl } from './device-control.mjs?v=20261121-vad-duration';
 import { DevicesPanel, createAbortPrompt } from './devices-panel.mjs?v=20261203-native-rate';
 import { SAMPLE_RATE, clock, duration, dateStamp, timeStamp, recordingName, recordingTranscriptName, download } from './audio.mjs?v=20261203-native-rate';
@@ -16,7 +16,7 @@ import { HUM_PROFILE_KEY, measureHum, validHumFrequency } from './hum-filter.mjs
 import { vadDownloadFile } from './vad-download.mjs?v=20261206-secondary-hum';
 import { cancelFlacTasks } from './flac-tasks.mjs?v=20261203-native-rate';
 import { PrivacyView } from './privacy-view.mjs?v=20261014-demo1';
-import { TranscriptDrive } from './transcript-drive.mjs?v=20261018-folders1';
+import { TranscriptDrive } from './transcript-drive.mjs?v=20261210-drive-import-dates';
 import { AppGuide } from './app-guide.mjs?v=20261015-guide1';
 import { copyText } from './clipboard.mjs?v=20261101-copy1';
 
@@ -87,6 +87,7 @@ function bootstrap() {
   const drive = new TranscriptDrive({ client: () => mail.client(), linkedAccount: () => mail.account });
   const driveImportPrompt = createDriveImportPrompt({dialog:$('driveImportDialog'),paste:$('driveImportPaste'),zip:$('driveImportZip'),apply:$('driveImportApply'),close:$('driveImportClose'),
     title:$('driveImportTitle'),importOptions:$('driveImportOutputs'),help:$('driveImportHelp'),
+    dateFields:$('driveImportDates'),fromDate:$('driveImportFrom'),toDate:$('driveImportTo'),dateError:$('driveImportDateError'),
     folders:[{name:'Transcripts',input:$('driveFolderOriginal')},{name:'translations',input:$('driveFolderTranslations')},{name:'temp',input:$('driveFolderTemp')}]});
   const secondaryPrompt = createSecondaryPrompt({dialog:$('secondaryDialog'),summary:$('secondarySummary'),
     transcribe:$('secondaryTranscribeOnly'),download:$('secondaryWithDownload'),downloadOnly:$('secondaryDownloadOnly'),apply:$('secondaryApply'),
@@ -178,9 +179,15 @@ function bootstrap() {
           const name = await drive.upload(text, {folders:options.folders, ...(exportName ? {name:exportName} : {})});
           driveMessage(`Saved ${name} to OneDrive: ${options.folders.join(', ')}.`);
         } else if (action === 'import') {
-          const result = await drive.exportZip(driveMessage, {includeZip:options.zip,folders:options.folders});
-          if (options.paste) { $('transcript').value = result.completeText; transcriptFilename = null; updateDrive(); }
+          const {dateRange} = options;
+          const result = await drive.exportZip(driveMessage, {includeZip:options.zip,folders:options.folders,dateRange});
+          const noMatches = dateRange && !result.count;
+          if (options.paste && !noMatches) { $('transcript').value = result.completeText; transcriptFilename = null; updateDrive(); }
           if (options.zip) download(result.blob, result.name);
+          if (noMatches) {
+            driveMessage(`No text files matched the selected dates.${options.zip ? ' ZIP downloaded.' : ''}`);
+            return;
+          }
           const actions = [options.paste ? 'Inserted COMPLETE.txt' : '', options.zip ? 'Downloaded ZIP' : ''].filter(Boolean);
           driveMessage(`${actions.join(' · ')} · ${result.count} text files.`);
         } else {

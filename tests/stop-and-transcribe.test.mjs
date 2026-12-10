@@ -432,6 +432,7 @@ test('all Drive buttons offer folder checkboxes, and empty selections exit witho
     assert.equal(h.el('driveFolderTranslations').checked,false);assert.equal(h.el('driveFolderTemp').checked,false);
     assert.equal(h.el('driveImportApply').textContent,label);
     assert.equal(h.el('driveImportOutputs').hidden,button!=='importDrive');
+    assert.equal(h.el('driveImportDates').hidden,button!=='importDrive');
     h.el('driveFolderOriginal').checked=false;h.el('driveFolderOriginal').listeners.get('change')();
     assert.equal(h.el('driveImportApply').textContent,'Exit');
     h.el('driveImportApply').listeners.get('click')();await work;
@@ -458,6 +459,35 @@ test('Drive import supports paste-only and ZIP-only independently',async()=>{
     assert.equal(h.importCalls[0].includeZip,!paste);assert.equal(h.downloads.length,paste?0:1);
     assert.equal(h.el('transcript').value,paste?'COMPLETE.txt\n\nrecording.txt\n\nSpeaker 1: Imported text':'leave this for ZIP-only');
   }
+});
+
+test('Drive import validates and snapshots dates only when inserting COMPLETE text',async()=>{
+  const h=harness(), from=h.el('driveImportFrom'), to=h.el('driveImportTo'), apply=h.el('driveImportApply');
+  let work=h.el('importDrive').listeners.get('click')();
+  from.value='2026-12-09';to.value='2026-12-07';to.listeners.get('input')();
+  assert.equal(apply.disabled,true);assert.match(h.el('driveImportDateError').textContent,/From must be on or before To/);
+  apply.listeners.get('click')();assert.equal(h.importCalls.length,0);assert.equal(h.el('driveImportDialog').open,true);
+  to.value='2026-12-09';to.listeners.get('input')();assert.equal(apply.disabled,false);
+  apply.listeners.get('click')();await work;
+  assert.equal(JSON.stringify(h.importCalls[0].dateRange),JSON.stringify({from:'2026-12-09',to:'2026-12-09'}));
+  assert.equal(h.importCalls[0].includeZip,true);
+
+  work=h.el('importDrive').listeners.get('click')();
+  assert.equal(from.value,'');assert.equal(to.value,'');
+  from.value='2026-12-09';to.value='2026-12-07';
+  h.el('driveImportPaste').checked=false;h.el('driveImportPaste').listeners.get('change')();
+  assert.equal(h.el('driveImportDates').hidden,true);assert.equal(apply.disabled,false);
+  apply.listeners.get('click')();await work;assert.equal(h.importCalls[1].dateRange,undefined);
+});
+
+test('a date-filtered import with no matching files keeps the current transcript',async()=>{
+  const h=harness({readDrive:()=>({count:0,completeText:'COMPLETE.txt\n\n'})});
+  h.el('transcript').value='Current text';
+  const work=h.el('importDrive').listeners.get('click')();
+  h.el('driveImportZip').checked=false;h.el('driveImportFrom').value='2026-12-07';
+  h.el('driveImportApply').listeners.get('click')();await work;
+  assert.equal(h.el('transcript').value,'Current text');assert.equal(h.downloads.length,0);
+  assert.match(h.el('driveMessage').textContent,/No text files matched the selected dates/);
 });
 
 test('no import choices changes the button to Exit and makes no OneDrive request',async()=>{

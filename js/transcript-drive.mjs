@@ -1,3 +1,5 @@
+import { dateStamp } from './audio.mjs?v=20261203-native-rate';
+
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SCOPES = ['Files.ReadWrite.AppFolder'];
 export const TRANSCRIPT_FOLDER = 'Transcripts';
@@ -11,6 +13,11 @@ function selectedFolders(folders = [TRANSCRIPT_FOLDER]) {
 const encode = encodeURIComponent;
 const itemPath = id => `/me/drive/items/${encode(id)}`;
 const isText = item => !!item.file && !item.folder && !item.remoteItem && /\.txt$/i.test(item.name || '');
+function validDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 
 export function uploadFilename(date = new Date()) {
   const pad = (n, width = 2) => String(n).padStart(width, '0');
@@ -195,10 +202,20 @@ export class TranscriptDrive {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async exportZip(onProgress = () => {}, { includeZip = true, folders } = {}) {
+  async exportZip(onProgress = () => {}, { includeZip = true, folders, dateRange } = {}) {
     const destinations = selectedFolders(folders);
+    const {from = '', to = ''} = dateRange || {};
+    if ((from !== '' && !validDate(from)) || (to !== '' && !validDate(to)) || (from && to && from > to)) {
+      throw new Error('Choose a valid export date range. From must be on or before To.');
+    }
+    const matchesDate = created => {
+      if (!from && !to) return true;
+      if (!Number.isFinite(created)) return false;
+      const day = dateStamp(new Date(created)).padStart(10, '0');
+      return (!from || day >= from) && (!to || day <= to);
+    };
     const token = await this.token();
-    const zip = includeZip ? this.zipFactory() : null, seen = new Set(), combined = [];
+    const zip = includeZip ? this.zipFactory() : null, seen = new Set(), combined = [], archiveCombined = [];
     let count = 0;
     const visit = async (folderId, archiveRoot, texts, prefix = '') => {
       if (seen.has(folderId)) throw new Error('Invalid OneDrive folder hierarchy.');
@@ -218,33 +235,42 @@ export class TranscriptDrive {
           archiveRoot?.folder(path);
           await visit(item.id, archiveRoot, texts, `${path}/`);
         } else if (item.file) {
-          if (!includeZip && !isText(item)) continue;
+          const textFile = isText(item), created = Date.parse(item.createdDateTime);
+          const included = textFile && matchesDate(created);
+          if (!includeZip && !included) continue;
           onProgress(`Downloading ${item.name}…`);
           const bytes = await this.fileBytes(token, item, folderId);
-          if (isText(item)) {
+          if (textFile) {
             // Titles are added only to the downloaded copies. Use the exported
             // filename, including any rename that preserves a source COMPLETE.txt.
             const text = `${name}\n\n${new TextDecoder().decode(bytes)}`;
             archiveRoot?.file(path, text);
-            texts.push({ path, created: Date.parse(item.createdDateTime) || 0, text });
+            texts.push({ path, created: created || 0, text, included });
           } else { archiveRoot?.file(path, bytes); }
         } else { throw new Error('The Transcripts folder contains an unsupported OneDrive item.'); }
       }
     };
+    const combine = (destination, body) => destinations.length > 1 ? `${destination}\n\n${body}` : body;
+    const joinText = entries => entries.map(entry => entry.text).join('\n\n--\n\n');
     for (const destination of destinations) {
       const folder = await this.folder(token, false, destination);
       const archiveRoot = zip?.folder(destination), texts = [];
       if (folder) await visit(folder.id, archiveRoot, texts);
       texts.sort((a, b) => a.created - b.created || a.path.localeCompare(b.path));
-      const body = texts.map(entry => entry.text).join('\n\n--\n\n');
-      archiveRoot?.file('COMPLETE.txt', `COMPLETE.txt\n\n${body}`);
-      combined.push(destinations.length > 1 ? `${destination}\n\n${body}` : body);
-      count += texts.length;
+      const included = texts.filter(entry => entry.included);
+      const body = joinText(included);
+      combined.push(combine(destination, body));
+      count += included.length;
+      if (archiveRoot) {
+        const archiveBody = included.length === texts.length ? body : joinText(texts);
+        archiveRoot.file('COMPLETE.txt', `COMPLETE.txt\n\n${archiveBody}`);
+        archiveCombined.push(combine(destination, archiveBody));
+      }
     }
     const completeText = `COMPLETE.txt\n\n${combined.join('\n\n--\n\n')}`;
     let blob = null;
     if (includeZip) {
-      if (destinations.length > 1) zip.file('COMPLETE.txt', completeText);
+      if (destinations.length > 1) zip.file('COMPLETE.txt', `COMPLETE.txt\n\n${archiveCombined.join('\n\n--\n\n')}`);
       onProgress('Creating ZIP…');
       blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
     }

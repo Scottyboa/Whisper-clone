@@ -329,3 +329,42 @@ test('paste-only COMPLETE generation matches ZIP text without constructing ZIP o
   assert.equal(pasteResult.count,1);assert.ok(h.calls.every(c=>!c.url.pathname.endsWith('/binary')));
   assert.ok(h.calls.every(c=>c.method==='GET'));
 });
+
+test('COMPLETE date range includes both local calendar endpoints and downloads only matching text',async()=>{
+  const before=new Date(2026,11,6,23,59,59,999).toISOString();
+  const from=new Date(2026,11,7,0,0,0,0).toISOString();
+  const to=new Date(2026,11,9,23,59,59,999).toISOString();
+  const after=new Date(2026,11,10,0,0,0,0).toISOString();
+  const sub={id:'sub',name:'Nested',folder:{},parentReference:{id:folder.id}};
+  const h=harness({files:[sub,file('before','before.txt',folder.id,{createdDateTime:before,lastModifiedDateTime:from}),
+    file('unknown','unknown.txt',folder.id,{createdDateTime:null}),file('binary','extra.bin',folder.id,{createdDateTime:from})],
+    nested:{sub:[file('start','2026-11-30_recording.txt','sub',{createdDateTime:from})]},
+    byFolder:{temp:[file('after','after.txt','temp',{createdDateTime:after})]},
+    pages:{temp:[file('end','end.TXT','temp',{createdDateTime:to})]},contents:{start:'First included',end:'Last included'}});
+  h.drive.zipFactory=()=>assert.fail('Paste-only must not build ZIP');
+  const result=await h.drive.exportZip(()=>{},{includeZip:false,folders:['Transcripts','temp'],dateRange:{from:'2026-12-07',to:'2026-12-09'}});
+  assert.equal(result.count,2);
+  assert.match(result.completeText,/2026-11-30_recording\.txt\n\nFirst included[^]*end\.TXT\n\nLast included/);
+  assert.deepEqual(h.calls.filter(c=>c.url.hostname==='downloads.example').map(c=>c.url.pathname),['/start','/end']);
+});
+
+test('optional date bounds filter inserted text while both ZIP COMPLETE files retain all text',async()=>{
+  const first=new Date(2026,11,7,12).toISOString(), later=new Date(2026,11,9,12).toISOString();
+  const h=harness({files:[file('old','old.txt',folder.id,{createdDateTime:first})],
+    byFolder:{temp:[file('new','new.txt','temp',{createdDateTime:later})]}});
+  const result=await h.drive.exportZip(()=>{},{folders:['Transcripts','temp'],dateRange:{from:'2026-12-09'}});
+  assert.equal(result.count,1);assert.match(result.completeText,/new\.txt/);assert.doesNotMatch(result.completeText,/old\.txt/);
+  const zip=await JSZip.loadAsync(await result.blob.arrayBuffer());
+  assert.ok(zip.file('Transcripts/old.txt'));
+  assert.match(await zip.file('Transcripts/COMPLETE.txt').async('string'),/old\.txt/);
+  assert.match(await zip.file('COMPLETE.txt').async('string'),/old\.txt[^]*new\.txt/);
+  const through=await h.drive.exportZip(()=>{},{includeZip:false,folders:['Transcripts','temp'],dateRange:{to:'2026-12-07'}});
+  assert.equal(through.count,1);assert.match(through.completeText,/old\.txt/);assert.doesNotMatch(through.completeText,/new\.txt/);
+  const singleDay=await h.drive.exportZip(()=>{},{includeZip:false,dateRange:{from:'2026-12-07',to:'2026-12-07'}});
+  assert.equal(singleDay.count,1);
+  h.calls.length=0;h.authCalls.length=0;
+  for (const dateRange of [{from:'2026-02-30'},{to:'12/07/2026'},{from:'2026-12-09',to:'2026-12-07'}]) {
+    await assert.rejects(h.drive.exportZip(()=>{},{dateRange}),/valid export date range/);
+  }
+  assert.deepEqual(h.calls,[]);assert.deepEqual(h.authCalls,[]);
+});
