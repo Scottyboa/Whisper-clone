@@ -487,7 +487,27 @@ test('a date-filtered import with no matching files keeps the current transcript
   h.el('driveImportZip').checked=false;h.el('driveImportFrom').value='2026-12-07';
   h.el('driveImportApply').listeners.get('click')();await work;
   assert.equal(h.el('transcript').value,'Current text');assert.equal(h.downloads.length,0);
-  assert.match(h.el('driveMessage').textContent,/No text files matched the selected dates/);
+  assert.match(h.el('driveMessage').textContent,/No text files matched the selected range/);
+});
+
+test('Drive import enables optional times for the chosen dates and rejects a reversed same-day time range',async()=>{
+  const h=harness(), from=h.el('driveImportFrom'), to=h.el('driveImportTo'), apply=h.el('driveImportApply');
+  const fromTime=h.el('driveImportFromTime'), toTime=h.el('driveImportToTime');
+  let work=h.el('importDrive').listeners.get('click')();
+  assert.equal(fromTime.disabled,true);assert.equal(toTime.disabled,true);
+  from.value='2026-12-09';from.listeners.get('input')();
+  assert.equal(fromTime.disabled,false);assert.equal(toTime.disabled,true);
+  to.value=from.value;to.listeners.get('input')();assert.equal(toTime.disabled,false);
+  fromTime.value='14:00';toTime.value='13:59';toTime.listeners.get('input')();
+  assert.equal(apply.disabled,true);
+  apply.listeners.get('click')();assert.equal(h.importCalls.length,0);
+  toTime.value='14:00';toTime.listeners.get('input')();assert.equal(apply.disabled,false);
+  apply.listeners.get('click')();await work;
+  assert.deepEqual({...h.importCalls[0].dateRange},
+    {from:'2026-12-09',to:'2026-12-09',fromTime:'14:00',toTime:'14:00'});
+  work=h.el('importDrive').listeners.get('click')();
+  assert.equal(fromTime.value,'');assert.equal(toTime.value,'');assert.equal(fromTime.disabled,true);
+  h.el('driveImportClose').listeners.get('click')();await work;
 });
 
 test('no import choices changes the button to Exit and makes no OneDrive request',async()=>{

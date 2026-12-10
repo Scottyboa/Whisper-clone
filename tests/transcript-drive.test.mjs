@@ -368,3 +368,30 @@ test('optional date bounds filter inserted text while both ZIP COMPLETE files re
   }
   assert.deepEqual(h.calls,[]);assert.deepEqual(h.authCalls,[]);
 });
+
+test('export times filter by inclusive device-local minutes and allow a blank time on either side',async()=>{
+  const recording=(id, day, hour, minute, second, ms)=>file(id,`${id}.txt`,folder.id,
+    {createdDateTime:new Date(2026,11,day,hour,minute,second,ms).toISOString()});
+  const h=harness({files:[recording('before',8,13,59,59,999),recording('start',8,14,0,0,0),
+    recording('last',9,9,30,59,999),recording('after',9,9,31,0,0)]});
+  const downloads=()=>h.calls.filter(c=>c.url.hostname==='downloads.example').map(c=>c.url.pathname);
+  const run=async dateRange=>{
+    h.calls.length=0;
+    return h.drive.exportZip(()=>{},{includeZip:false,dateRange});
+  };
+  const result=await run({from:'2026-12-08',fromTime:'14:00',to:'2026-12-09',toTime:'09:30'});
+  assert.equal(result.count,2);assert.deepEqual(downloads(),['/start','/last']);
+  const sameMinute=await run({from:'2026-12-09',fromTime:'09:30',to:'2026-12-09',toTime:'09:30'});
+  assert.equal(sameMinute.count,1);assert.deepEqual(downloads(),['/last']);
+  await run({from:'2026-12-08',to:'2026-12-09',toTime:'09:30'});
+  assert.deepEqual(downloads(),['/before','/start','/last']);
+  await run({from:'2026-12-08',fromTime:'14:00',to:'2026-12-09'});
+  assert.deepEqual(downloads(),['/start','/last','/after']);
+
+  for (const dateRange of [{fromTime:'14:00'},{to:'2026-12-09',toTime:'24:00'},
+    {from:'2026-12-09',fromTime:'09:31',to:'2026-12-09',toTime:'09:30'}]) {
+    h.authCalls.length=0;
+    await assert.rejects(run(dateRange),/valid export date range/);
+    assert.deepEqual(h.calls,[]);assert.deepEqual(h.authCalls,[]);
+  }
+});

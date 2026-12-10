@@ -1,4 +1,4 @@
-import { dateStamp } from './audio.mjs?v=20261203-native-rate';
+import { dateStamp, timeStamp } from './audio.mjs?v=20261203-native-rate';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SCOPES = ['Files.ReadWrite.AppFolder'];
@@ -204,15 +204,21 @@ export class TranscriptDrive {
 
   async exportZip(onProgress = () => {}, { includeZip = true, folders, dateRange } = {}) {
     const destinations = selectedFolders(folders);
-    const {from = '', to = ''} = dateRange || {};
-    if ((from !== '' && !validDate(from)) || (to !== '' && !validDate(to)) || (from && to && from > to)) {
+    const {from = '', to = '', fromTime = '', toTime = ''} = dateRange || {};
+    const validTime = (value, date) => value === '' || (date && typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value));
+    const start = from ? `${from}T${fromTime || '00:00'}` : '';
+    const end = to ? `${to}T${toTime || '23:59'}` : '';
+    if ((from !== '' && !validDate(from)) || (to !== '' && !validDate(to)) ||
+        !validTime(fromTime, from) || !validTime(toTime, to) || (start && end && start > end)) {
       throw new Error('Choose a valid export date range. From must be on or before To.');
     }
     const matchesDate = created => {
-      if (!from && !to) return true;
+      if (!start && !end) return true;
       if (!Number.isFinite(created)) return false;
-      const day = dateStamp(new Date(created)).padStart(10, '0');
-      return (!from || day >= from) && (!to || day <= to);
+      const date = new Date(created);
+      // Compare device-local calendar minutes so the entire To minute is included.
+      const minute = `${dateStamp(date).padStart(10, '0')}T${timeStamp(date).slice(0, 5)}`;
+      return (!start || minute >= start) && (!end || minute <= end);
     };
     const token = await this.token();
     const zip = includeZip ? this.zipFactory() : null, seen = new Set(), combined = [], archiveCombined = [];
