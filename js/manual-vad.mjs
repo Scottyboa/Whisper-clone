@@ -1,4 +1,4 @@
-import { prepareAudio } from './audio-import.mjs?v=20261206-secondary-hum';
+import { prepareAudio } from './audio-import.mjs?v=20261210-secondary-wav-names';
 
 const active = new Map();
 // Web Audio decodes to the context rate. Read the MP3 frame header first so
@@ -28,7 +28,7 @@ async function decodeNative(file, requestedRate) {
 
 function createVADRunner() {
   if (typeof Worker === 'undefined') throw new Error('Audio preparation requires a browser with Web Worker support.');
-  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261207-silero-duration', import.meta.url), {type:'module'});
+  const worker = new Worker(new URL('./manual-vad-worker.mjs?v=20261210-secondary-wav-names', import.meta.url), {type:'module'});
   let pending = null, closed = false;
   const finish = (error, result) => {
     const job = pending; pending = null;

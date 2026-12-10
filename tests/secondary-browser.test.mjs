@@ -238,7 +238,7 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     const modelsLoaded=modelLoads;
     await evaluate(`(async()=>{
       const transfer=new DataTransfer();
-      transfer.items.add(new File([await (await fetch('/hum.wav')).blob()],'1796280496.WAV',{type:'audio/wav'}));
+      transfer.items.add(new File([await (await fetch('/hum.wav')).blob()],'2026-12-10_09-48-20_to_14-09-12_(24m42s).wav',{type:'audio/wav'}));
       const input=document.getElementById('secondaryFiles');
       input.files=transfer.files;input.dispatchEvent(new Event('change'));
     })()`);
@@ -266,7 +266,7 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     assert.deepEqual({sampleRate:filtered.sampleRate,channels:filtered.channels,seconds:filtered.seconds,same:filtered.same},
       {sampleRate:48000,channels:2,seconds:2,same:true});
     assert.ok(filtered.peak<=2,`Residual hum peak: ${filtered.peak}`);
-    assert.match(filtered.text,/_No-VAD-0m2s\.txt[^]*\(07:48:17\) Speaker 2: Last clip speech/);
+    assert.match(filtered.text,/_No-VAD-0m2s\.txt[^]*2026-12-10 09:48:20 — [^\n]*\n\n\(09:48:21\) Speaker 2: Last clip speech/);
     assert.equal(modelLoads,modelsLoaded);assert.equal(fireRedLoads,0);
 
     // After reload the untouched threshold must run the local duration mode.

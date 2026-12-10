@@ -1,8 +1,8 @@
-import { createManualVADSession } from './manual-vad.mjs?v=20261207-silero-duration';
+import { createManualVADSession } from './manual-vad.mjs?v=20261210-secondary-wav-names';
 import { SAMPLE_RATE, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
 import { decodeFileChunks, wavFormat } from './file-audio.mjs?v=20261203-native-rate';
-import { vadFrames } from './file-vad.mjs?v=20261207-silero-duration';
-import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261206-secondary-hum';
+import { vadFrames } from './file-vad.mjs?v=20261210-secondary-wav-names';
+import { sortSecondaryFiles, validateSecondary, secondaryNames, attachSecondary } from './secondary-sections.mjs?v=20261210-secondary-wav-names';
 
 // All sources in one WAV need a common format. For mixed recordings, use
 // the legacy 16 kHz mono format and convert only the retained audio.

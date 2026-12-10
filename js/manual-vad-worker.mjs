@@ -1,6 +1,6 @@
 import { VAD_RULES, validSileroThreshold } from './audio.mjs?v=20261207-silero-duration';
 import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261206-secondary-hum';
-import { keepDecodedAudio, trimDecodedAudio } from './file-vad.mjs?v=20261207-silero-duration';
+import { keepDecodedAudio, trimDecodedAudio } from './file-vad.mjs?v=20261210-secondary-wav-names';
 import { removeHum } from './hum-filter.mjs?v=20261206-secondary-hum';
 
 let nativeResolve, nativeReject, modelPromise;

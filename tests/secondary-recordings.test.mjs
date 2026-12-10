@@ -169,6 +169,17 @@ test('date-and-time filenames support recorder separators and validate seconds',
   assert.throws(()=>secondarySource('2026-12-08 246000.mp3'),/Invalid date or time/);
 });
 
+test('recording WAV names sort by the first timestamp, including a stop date after midnight',()=>{
+  const morning='2026-12-10_07-37-56_to_09-48-19_(54m19s).wav';
+  const later='2026-12-10_09-48-20_to_14-09-12_(24m42s).wav';
+  const overnight='2026-12-10_23-10-55_to_2026-12-11_03-19-40_(1h12m7s).WAV';
+  const sorted=sortSecondaryFiles([source(overnight),source(later),source(morning)]);
+  assert.deepEqual(sorted.map(({source})=>source.time),['07:37:56','09:48:20','23:10:55']);
+  assert.ok(sorted.every(({source})=>source.date==='2026-12-10'));
+  assert.throws(()=>secondarySource('2026-02-30_09-48-20_to_14-09-12_(24m42s).wav'),/Invalid date or time/);
+  assert.throws(()=>secondarySource(later.replace('.wav','.exe')),/Unsupported secondary filename/);
+});
+
 test('mixed recordings keep original speaker clocks through WAV download and a second VAD pass',async()=>{
   const legacy='R-00001_2612022309_REC.WAV', mp3='2026-12-02 23-09-48.mp3';
   const calls=[];

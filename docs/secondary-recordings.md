@@ -6,6 +6,10 @@ filename formats.
 - Date and time, such as `2026-12-02 23-09-48.mp3`,
   `2026-12-02 23-09-48.wav`, or `2026-12-08 002200.mp3`. The time can also use
   colons, slashes, underscores, or dots. File decoding uses the existing audio support.
+- Recording WAV with start, stop, and retained duration, such as
+  `2026-12-10_09-48-20_to_14-09-12_(24m42s).wav`. The stop date may appear
+  before the stop time in recordings that cross midnight. The first timestamp
+  is used as the source's start label.
 - Unix timestamp in seconds, such as `1796280496.WAV`. The number is the recording start time.
 - Recorder sequence and minute, such as `R-00058_2610251719_SVOS.WAV` or
   `R-00059_2610252019_REC.WAV`.
