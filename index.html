@@ -11,7 +11,7 @@
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261210-secondary-wav-names"></script>
+  <script type="module" src="js/app.mjs?v=20261211-secondary-review"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -125,6 +125,7 @@
             <button id="copyTranscript" type="button" title="Copy the entire transcript to the clipboard">Copy</button>
             <button id="vadProcess" type="button" disabled>VAD processing</button>
             <button id="transcribe" class="primary" type="button" disabled>Transcribe</button>
+            <button id="transcribeRetained" class="primary" type="button" hidden>Transcribe!</button>
             <button id="exportDrive" type="button" disabled>EX.Drive</button>
             <button id="importDrive" type="button">Imp. Drive</button>
             <button id="clearDrive" type="button">Clear Drive</button>
@@ -272,7 +273,7 @@
     <button id="secondaryClose" class="drive-import-close" type="button" aria-label="Close Secondary rec options">×</button>
     <h2 id="secondaryTitle">Secondary rec options</h2>
     <p id="secondarySummary"></p>
-    <fieldset class="drive-folder-options"><legend>Audio processing</legend>
+    <fieldset id="secondaryProcessingOptions" class="drive-folder-options"><legend>Audio processing</legend>
       <div class="secondary-crop-fields">
         <label for="secondaryDetector">Speech detector
           <select id="secondaryDetector"><option value="silero">Silero</option><option value="firered">FireRedVAD</option><option value="none">No VAD</option></select>
@@ -307,8 +308,10 @@
     <fieldset class="drive-folder-options"><legend>Output</legend>
     <label class="drive-import-option"><input id="secondaryTranscribeOnly" type="checkbox"><span>Transcribe only</span></label>
     <label class="drive-import-option"><input id="secondaryWithDownload" type="checkbox" checked><span>WAV download + transcribe</span></label>
-    <label class="drive-import-option"><input id="secondaryDownloadOnly" type="checkbox"><span>WAV download only</span></label>
-    <label class="drive-import-option"><input id="secondaryDurationOnly" type="checkbox"><span>Silero VAD duration only</span></label>
+    <div id="secondaryLocalOutputs">
+      <label class="drive-import-option"><input id="secondaryDownloadOnly" type="checkbox"><span>WAV download only</span></label>
+      <label class="drive-import-option"><input id="secondaryDurationOnly" type="checkbox"><span>Silero VAD duration only</span></label>
+    </div>
     </fieldset>
     <label class="drive-import-option"><input id="secondaryAutoExport" type="checkbox" aria-controls="secondaryExportOptions"><span>Automatically export after transcription</span></label>
     <fieldset id="secondaryExportOptions" class="drive-folder-options" hidden><legend>OneDrive destinations</legend>
@@ -317,7 +320,7 @@
       <label class="drive-import-option"><input id="secondaryExportTemp" type="checkbox" checked disabled><span>temp</span></label>
     </fieldset>
     <p id="secondaryExportError" class="devices-message" role="status"></p>
-    <p class="drive-import-help">No VAD keeps all audio in the selected range. Silero VAD duration only shows the total retained time and, for multiple files, the time for each file. WAV download only runs locally and keeps the current transcript. Soniox transcribes each recording separately, and the app joins the text.</p>
+    <p id="secondaryHelp" class="drive-import-help">No VAD keeps all audio in the selected range. Silero VAD duration only shows the retained time and offers Transcribe! if audio was kept. WAV download only keeps the current transcript. Soniox transcribes each recording separately.</p>
     <div class="dialog-buttons"><button id="secondaryCancel" type="button">Cancel</button><button id="secondaryApply" class="primary" type="button">Merge and transcribe</button></div>
   </dialog>
   <dialog id="abortDialog" aria-labelledby="abortQuestion">

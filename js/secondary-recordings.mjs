@@ -19,8 +19,8 @@ async function appendAtCommonRate(result, format, parts) {
   return written;
 }
 
-export async function mergeSecondaryRecordings(files, onStatus = () => {}, createSession = createManualVADSession, wavCrop, processing = {}) {
-  const items = sortSecondaryFiles(files), parts = [], ranges = [], processed = [];
+async function prepareSecondaryRecordings(files, onStatus, createSession, wavCrop, processing) {
+  const items = sortSecondaryFiles(files), processed = [];
   if (wavCrop && items.length !== 1) throw new Error('Choose one WAV to crop.');
   const session = createSession(processing);
   try {
@@ -35,8 +35,13 @@ export async function mergeSecondaryRecordings(files, onStatus = () => {}, creat
       processed.push({index, stamped, result, format});
     }
   } finally { session.close(); }
+  return {sources:items.map(item => item.source), processed, vad:processing.detector !== 'none'};
+}
+
+export async function assembleSecondaryRecordings({sources, processed, vad}, onStatus) {
   if (!processed.length) return {empty:true};
 
+  const parts = [], ranges = [];
   const first = processed[0].format;
   const mixed = processed.some(({format}) => format.sampleRate !== first.sampleRate || format.channels !== first.channels);
   const sampleRate = mixed ? SAMPLE_RATE : first.sampleRate, channels = mixed ? 1 : first.channels;
@@ -62,33 +67,33 @@ export async function mergeSecondaryRecordings(files, onStatus = () => {}, creat
         previousEnd = at + size;
       }
       if (sourceTotal !== format.size / format.align || convert(sourceTotal) !== count)
-        throw new Error(`Original recording timestamps could not be preserved for ${items[index].file.name}.`);
+        throw new Error(`Original recording timestamps could not be preserved for ${sources[index].name}.`);
     } else ranges.push([samples, count, index]);
     samples += count;
   }
-  const sources = items.map(item => item.source);
   const version = sources.some(source => source.time.length === 8) ? 4 : 3;
-  const secondary = validateSecondary({version,sampleRate,sources,ranges,vad:processing.detector !== 'none'}, samples);
+  const secondary = validateSecondary({version,sampleRate,sources,ranges,vad}, samples);
   const names = secondaryNames(secondary);
   const clean = new File([wavBlob(parts, null, {sampleRate, channels})], names.wav, {type:'audio/wav'});
   const file = await attachSecondary(clean, secondary, samples);
-  onStatus(`Secondary rec · ${items.length} files processed · merged WAV ready`);
+  onStatus(`Secondary rec · ${sources.length} files processed · merged WAV ready`);
   return {file, secondary};
 }
 
+export async function mergeSecondaryRecordings(files, onStatus = () => {}, createSession = createManualVADSession, wavCrop, processing = {}) {
+  const prepared = await prepareSecondaryRecordings(files, onStatus, createSession, wavCrop, processing);
+  return assembleSecondaryRecordings(prepared, onStatus);
+}
+
 export async function measureSecondaryDuration(files, onStatus, wavCrop, processing) {
-  const items = sortSecondaryFiles(files);
-  if (wavCrop && items.length !== 1) throw new Error('Choose one WAV to crop.');
-  const session = createManualVADSession({...processing, detector:'silero', durationOnly:true});
-  const durations = [];
+  const prepared = await prepareSecondaryRecordings(files, onStatus, createManualVADSession, wavCrop,
+    {...processing, detector:'silero'});
+  const durations = prepared.sources.map(({name}) => ({name, durationMs:0}));
   let totalMs = 0;
-  try {
-    for (const [index, {file}] of items.entries()) {
-      const {durationMs} = await session.prepare(file,
-        text => onStatus(`Secondary rec ${index + 1}/${items.length} · ${file.name} · ${text}`), false, wavCrop);
-      durations.push({name:file.name, durationMs});
-      totalMs += durationMs;
-    }
-    return {totalMs, durations};
-  } finally { session.close(); }
+  for (const {index, format} of prepared.processed) {
+    const durationMs = format.size / format.align * 1000 / format.sampleRate;
+    durations[index].durationMs = durationMs;
+    totalMs += durationMs;
+  }
+  return {totalMs, durations, prepared};
 }

@@ -62,8 +62,11 @@ The options prompt offers four mutually exclusive output checkboxes:
   total retained time across the selection in the output box as HH:MM:SS.mmm.
   For multiple files, each filename and its retained time appear beneath the
   total in recording order, including files with zero retained audio.
-  Cropping and optional hum removal still apply. This mode runs locally and
-  creates no WAV, Soniox job, or OneDrive export.
+  Cropping and optional hum removal still apply. This mode runs locally and keeps
+  the retained audio in the open tab. When audio was kept, **Transcribe!** opens
+  transcription options with optional merged WAV download and automatic OneDrive
+  export. Confirming uses the retained audio from the duration check without
+  running the detector again.
 
 Selecting one clears the other choices. Transcription modes require a Soniox key;
 the download-only action is **Merge and download**. With no mode selected, the

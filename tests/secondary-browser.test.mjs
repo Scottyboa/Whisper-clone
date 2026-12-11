@@ -221,6 +221,7 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
       document.getElementById('secondaryApply').click()`);
     for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
     assert.equal(await evaluate("document.getElementById('transcript').value"),'00:00:00.000');
+    assert.equal(await evaluate("document.getElementById('transcribeRetained').hidden"),true);
 
     // Capture hum locally, reload, then send a filtered crop without loading
     // either detector. The test tone has opposite polarity in stereo.
@@ -288,6 +289,42 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     assert.deepEqual([defaultDuration.downloads,defaultDuration.jobs],[1,1]);
     assert.equal(modelLoads,modelsLoaded+1);
 
+    // The review action reuses the exact retained samples. Cancelling causes
+    // no work and preserves the duration report for the next attempt.
+    const reviewed=await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id);
+      const button=byId('transcribeRetained');button.click();
+      return {visible:!button.hidden,open:byId('secondaryDialog').open,
+        processingHidden:byId('secondaryProcessingOptions').hidden,transcribe:byId('secondaryTranscribeOnly').checked};
+    })()`);
+    assert.deepEqual(reviewed,{visible:true,open:true,processingHidden:true,transcribe:true});
+    await evaluate("document.getElementById('secondaryCancel').click()");
+    assert.equal(await evaluate("document.getElementById('transcript').value"),defaultDuration.text);
+    assert.equal(await evaluate('window.testJobs.length'),1);
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id);
+      byId('transcribeRetained').click();byId('secondaryWithDownload').click();
+      byId('secondaryAutoExport').click();byId('secondaryExportOriginal').click();
+      byId('secondaryApply').click();
+    })()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
+    const reused=await evaluate(`(async()=>{
+      const {readSecondary}=await import('./js/secondary-sections.mjs');
+      const saved=await readSecondary(window.testDownloads[1]);
+      const sent=new Uint8Array(await window.testPayloads[1].slice(44).arrayBuffer());
+      const wav=new Uint8Array(await saved.file.slice(44).arrayBuffer());
+      return {jobs:window.testJobs.length,hidden:document.getElementById('transcribeRetained').hidden,
+        durationMs:Math.round(wav.length/2*1000/saved.secondary.sampleRate),
+        same:sent.length===wav.length&&sent.every((value,index)=>value===wav[index]),
+        text:document.getElementById('transcript').value,exported:window.testDriveUploads};
+    })()`);
+    assert.equal(modelLoads,modelsLoaded+1,'review transcription must never load a second detector');
+    assert.deepEqual([reused.jobs,reused.hidden,reused.same],[2,true,true]);
+    assert.equal(reused.durationMs,Math.round(Number(defaultDuration.text.slice(6))*1000));
+    assert.match(reused.text,/Speaker 1: First clip speech/);
+    assert.equal(reused.exported.length,1);assert.equal(reused.exported[0].text,reused.text);
+    assert.deepEqual(reused.exported[0].options.folders,['temp']);
+
     // When test copies of the pinned assets are available, exercise FireRed
     // with its real runtime and model without an external network dependency.
     if(!fireRedFixtures)return;
@@ -307,7 +344,7 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(40);
     const fireRed=await evaluate(`({uploads:window.testPayloads.length,text:document.getElementById('transcript').value,
       status:document.getElementById('message').textContent})`);
-    assert.equal(fireRed.uploads,2,fireRed.status);assert.match(fireRed.text,/Speaker 1: First clip speech/);
+    assert.equal(fireRed.uploads,3,fireRed.status);assert.match(fireRed.text,/Speaker 1: First clip speech/);
     assert.equal(fireRedLoads,1);assert.equal(modelLoads,modelsLoaded+1);
   }finally{
     await cdp('Browser.close').catch(()=>{});browser.kill();await new Promise(resolve=>server.close(resolve));

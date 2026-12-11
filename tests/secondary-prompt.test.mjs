@@ -8,7 +8,7 @@ function element() {
     showModal(){assert.equal(this.open,false);this.open=true;},close(){this.open=false;this.fire('close');},focus(){},setAttribute(){}};
 }
 function setup() {
-  const nodes=Object.fromEntries(['dialog','summary','transcribe','download','downloadOnly','durationOnly','autoExport','exportOptions','exportError',
+  const nodes=Object.fromEntries(['dialog','summary','title','processingOptions','localOutputs','help','transcribe','download','downloadOnly','durationOnly','autoExport','exportOptions','exportError',
     'cropOptions','cropStart','cropEnd','cropError','detector','sensitivity','sensitivityLabel','sileroControls','sileroThreshold','thresholdError','removeHum','humLabel',
     'apply','cancel','close'].map(name=>[name,element()]));
   nodes.folders=['Transcripts','translations','temp'].map(name=>({name,input:element(),defaultChecked:name!=='translations'}));
@@ -201,5 +201,18 @@ test('duration only forces Silero and releases the detector when switching outpu
   h.apply.fire('click');
   assert.deepEqual(await pending, {download:false, transcribe:false, durationOnly:true,
     processing:{detector:'silero', sileroThreshold:.17, humFrequency:50}});
+});
+
+test('retained audio prompt offers transcription outputs and uses the existing export folders', async () => {
+  const h=setup(), pending=h.prompt('Retained audio',undefined,50,{prepared:true});
+  assert.equal(h.title.textContent,'Transcribe retained audio');
+  assert.equal(h.processingOptions.hidden,true);assert.equal(h.localOutputs.hidden,true);
+  assert.equal(h.transcribe.checked,true);assert.equal(h.download.checked,false);assert.equal(h.autoExport.checked,false);
+  h.download.checked=true;h.download.fire('change');
+  h.autoExport.checked=true;h.autoExport.fire('change');
+  h.apply.fire('click');assert.deepEqual(await pending,{download:true,exportFolders:['Transcripts','temp']});
+  const reopened=h.prompt('New files');
+  assert.equal(h.processingOptions.hidden,false);assert.equal(h.localOutputs.hidden,false);
+  h.cancel.fire('click');assert.equal(await reopened,null);
 });
 

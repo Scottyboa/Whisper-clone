@@ -7,10 +7,10 @@ import { MailControl } from './graph.mjs?v=20261023-upload1';
 import { loadGoogle, importSonioxKey } from './drive.mjs';
 import { transcribeFile } from './soniox.mjs?v=20261210-secondary-wav-names';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
-import { mergeSecondaryRecordings, measureSecondaryDuration } from './secondary-recordings.mjs?v=20261210-secondary-wav-names';
+import { assembleSecondaryRecordings, mergeSecondaryRecordings, measureSecondaryDuration } from './secondary-recordings.mjs?v=20261211-secondary-review';
 import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261210-secondary-wav-names';
 import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
-import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261207-secondary-threshold';
+import { createSecondaryPrompt } from './secondary-prompt.mjs?v=20261211-secondary-review';
 import { prepareManualAudio, cancelManualVAD } from './manual-vad.mjs?v=20261210-secondary-wav-names';
 import { HUM_PROFILE_KEY, measureHum, validHumFrequency } from './hum-filter.mjs?v=20261206-secondary-hum';
 import { vadDownloadFile } from './vad-download.mjs?v=20261210-secondary-wav-names';
@@ -40,6 +40,7 @@ function bootstrap() {
   let driveQueue = Promise.resolve(), transcriptionQueue = Promise.resolve(), audioDownloadQueue = Promise.resolve();
   let audioPreparationQueue = Promise.resolve();
   let audioDownloadsPending = 0, pageClosing = false, vadProcessing = false;
+  let secondaryReview = null;
   let commandGeneration = 0;
   const enhancementAbort = new AbortController();
   let humFrequency, capturingHum = false;
@@ -91,6 +92,7 @@ function bootstrap() {
     fromTime:$('driveImportFromTime'),toTime:$('driveImportToTime'),
     folders:[{name:'Transcripts',input:$('driveFolderOriginal')},{name:'translations',input:$('driveFolderTranslations')},{name:'temp',input:$('driveFolderTemp')}]});
   const secondaryPrompt = createSecondaryPrompt({dialog:$('secondaryDialog'),summary:$('secondarySummary'),
+    title:$('secondaryTitle'),processingOptions:$('secondaryProcessingOptions'),localOutputs:$('secondaryLocalOutputs'),help:$('secondaryHelp'),
     transcribe:$('secondaryTranscribeOnly'),download:$('secondaryWithDownload'),downloadOnly:$('secondaryDownloadOnly'),apply:$('secondaryApply'),
     durationOnly:$('secondaryDurationOnly'),
     autoExport:$('secondaryAutoExport'),exportOptions:$('secondaryExportOptions'),exportError:$('secondaryExportError'),
@@ -150,6 +152,8 @@ function bootstrap() {
     $('import').disabled = transcribing || importBusy;
     $('upload').disabled = transcribing || vadProcessing;
     $('secondaryRec').disabled = transcribing || vadProcessing;
+    $('transcribeRetained').hidden = !secondaryReview;
+    $('transcribeRetained').disabled = transcribing || vadProcessing;
     $('captureHum').disabled = capturingHum || transcribing || vadProcessing;
   }
   const driveMessage = (text = '', error = false) => {
@@ -160,6 +164,13 @@ function bootstrap() {
     $('exportDrive').disabled = driveBusy || !$('transcript').value.trim();
     $('importDrive').disabled = driveBusy;
     $('clearDrive').disabled = driveBusy;
+  }
+  function setTranscript(text, name = null, review = null) {
+    $('transcript').value = text;
+    transcriptFilename = name;
+    secondaryReview = review;
+    $('transcribeRetained').hidden = !review;
+    updateDrive();
   }
   function queueDrive(task) {
     drivePending++; driveBusy = true; updateDrive();
@@ -183,7 +194,7 @@ function bootstrap() {
           const {dateRange} = options;
           const result = await drive.exportZip(driveMessage, {includeZip:options.zip,folders:options.folders,dateRange});
           const noMatches = dateRange && !result.count;
-          if (options.paste && !noMatches) { $('transcript').value = result.completeText; transcriptFilename = null; updateDrive(); }
+          if (options.paste && !noMatches) setTranscript(result.completeText);
           if (options.zip) download(result.blob, result.name);
           if (noMatches) {
             driveMessage(`No text files matched the selected range.${options.zip ? ' ZIP downloaded.' : ''}`);
@@ -446,19 +457,33 @@ function bootstrap() {
       const options = await secondaryPrompt(`Merge ${selected.length} secondary audio file${selected.length === 1 ? '' : 's'} from ${first.date} ${first.time} to ${last.date} ${last.time}.`, format, humFrequency);
       if (!options || pageClosing || transcribing || vadProcessing) return;
       if (options.transcribe !== false && !apiKey) { message('Import a Soniox key to transcribe, or choose a local output.', true); return; }
+      secondaryReview = null;
       $('secondaryStatus').textContent = ''; $('secondaryStatus').classList.remove('error');
       const enhancement = $('audioEnhancement').checked;
       const batch = {files:sorted.map(item => item.file),...options};
       if (options.transcribe === false) {
         await processSecondaryLocally(batch, enhancement); return;
       }
-      $('speakers').checked = true;
-      const exportOptions = options.exportFolders ? {folders:[...options.exportFolders],account:mail.account || devices.account || drive.account} : null;
-      queueTranscription(null, apiKey, true, null, {...batch,export:exportOptions}, enhancement).catch(() => {});
+      transcribeSecondary(batch, enhancement);
     } catch (error) { message(error.message || 'Secondary files could not be selected.', true); }
   });
-  async function prepareSecondary({files, wavCrop, processing}, enhancement, onStatus) {
-    const merged = await mergeSecondaryRecordings(files, onStatus, undefined, wavCrop, processing);
+  $('transcribeRetained').addEventListener('click', async () => {
+    const review = secondaryReview;
+    if (!review || transcribing || vadProcessing || pageClosing) return;
+    const options = await secondaryPrompt(`Use ${formatDurationMs(review.totalMs)} of audio kept by Silero.`, null, undefined, {prepared:true});
+    if (!options || review !== secondaryReview || transcribing || vadProcessing || pageClosing) return;
+    if (!apiKey) { message('Import a Soniox key to transcribe the retained audio.', true); return; }
+    $('secondaryStatus').textContent = ''; $('secondaryStatus').classList.remove('error');
+    transcribeSecondary({...options,prepared:review.prepared}, review.enhancement);
+  });
+  function transcribeSecondary(batch, enhancement) {
+    $('speakers').checked = true;
+    const exportOptions = batch.exportFolders ? {folders:[...batch.exportFolders],account:mail.account || devices.account || drive.account} : null;
+    queueTranscription(null, apiKey, true, null, {...batch,export:exportOptions}, enhancement).catch(() => {});
+  }
+  async function prepareSecondary({files, wavCrop, processing, prepared}, enhancement, onStatus) {
+    const merged = prepared ? await assembleSecondaryRecordings(prepared, onStatus) :
+      await mergeSecondaryRecordings(files, onStatus, undefined, wavCrop, processing);
     if (!merged.empty) merged.file = await enhanceAudioFile(merged.file, onStatus,
       {enabled:enhancement,signal:enhancementAbort.signal});
     return merged;
@@ -468,12 +493,13 @@ function bootstrap() {
     const status = $('secondaryStatus');
     try {
       if (batch.durationOnly) {
-        const {totalMs, durations} = await measureSecondaryDuration(batch.files, text => message(text), batch.wavCrop, batch.processing);
+        const {totalMs, durations, prepared} = await measureSecondaryDuration(batch.files, text => message(text), batch.wavCrop, batch.processing);
         if (pageClosing) return;
         const total = formatDurationMs(totalMs);
-        $('transcript').value = durations.length === 1 ? total :
+        const report = durations.length === 1 ? total :
           [`Total: ${total}`, '', ...durations.map(({name, durationMs}) => `${name} — ${formatDurationMs(durationMs)}`)].join('\n');
-        transcriptFilename = null; updateDrive(); message();
+        setTranscript(report, null, prepared.processed.length ? {prepared, totalMs, enhancement} : null);
+        message();
         return;
       }
       const merged = await prepareSecondary(batch, enhancement, text => message(text));
@@ -535,14 +561,14 @@ function bootstrap() {
         file = source; $('fileName').textContent = source.name;
         const text = await transcribeFile(source, key, speakers, (status, transcript, error, context) => {
           if (transcript !== undefined) {
-            outputFilename = context?.filename || (secondary ? outputFilename : null); transcriptFilename = outputFilename;
-            $('transcript').value = transcript; updateDrive();
+            outputFilename = context?.filename || (secondary ? outputFilename : null);
+            setTranscript(transcript, outputFilename);
           }
           if (error) cleanupFailed = true;
           message(status, error);
         }, { manualVAD: !automatic && !secondary, enhancement:!automatic && !secondary && enhancement, signal:enhancementAbort.signal });
         if (pageClosing) return;
-        $('transcript').value = text; transcriptFilename = outputFilename; updateDrive();
+        setTranscript(text, outputFilename);
         const autoExport = automatic ? {name:recordingTranscriptName(automatic.entry),account:automatic.account,folders:['Transcripts','temp']} :
           secondary?.export ? {...secondary.export,name:outputFilename} : null;
         if (autoExport) {
@@ -582,7 +608,7 @@ function bootstrap() {
     pageClosing = true; secondaryPrompt.cancel();
     enhancementAbort.abort();
     devices.disconnect(); panel.dispose(); mail.unlink(); recorder.dispose(); cancelFlacTasks(); cancelManualVAD(); wakeGeneration++;
-    wakeLock?.release().catch(() => {}); file = null;
+    wakeLock?.release().catch(() => {}); file = null; secondaryReview = null;
   });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   updateRecorder(); updateKey(); updateDrive(); renderHistory();
