@@ -5,6 +5,6 @@ export const CONFIG = Object.freeze({
   // The same Drive app-data application as WhisperAzure, so its backup is visible.
   googleClientId: '432102972557-hivdvjrkht1joq2pa2115phruhdgthua.apps.googleusercontent.com',
   sonioxBase: 'https://api.eu.soniox.com/v1',
-  sonioxModel: 'stt-async-v5',
+  sonioxModel: 'stt-async-v6',
   emailPollMs: 2000,
 });

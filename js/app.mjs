@@ -5,7 +5,7 @@ import { DevicesPanel, createAbortPrompt } from './devices-panel.mjs?v=20261203-
 import { SAMPLE_RATE, clock, duration, dateStamp, timeStamp, recordingName, recordingTranscriptName, download } from './audio.mjs?v=20261203-native-rate';
 import { MailControl } from './graph.mjs?v=20261023-upload1';
 import { loadGoogle, importSonioxKey } from './drive.mjs';
-import { transcribeFile } from './soniox.mjs?v=20261210-secondary-wav-names';
+import { transcribeFile } from './soniox.mjs?v=20261212-soniox-v6';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
 import { assembleSecondaryRecordings, mergeSecondaryRecordings, measureSecondaryDuration } from './secondary-recordings.mjs?v=20261211-secondary-review';
 import { sortSecondaryFiles, secondaryNames } from './secondary-sections.mjs?v=20261210-secondary-wav-names';

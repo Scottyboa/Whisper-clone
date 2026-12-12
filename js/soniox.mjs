@@ -2,7 +2,7 @@ import { renderSecondary, secondaryClips, secondaryNames } from './secondary-sec
 import { clockLabel } from './wav-timing.mjs?v=20261203-native-rate';
 import { prepareAudio } from './audio-import.mjs?v=20261210-secondary-wav-names';
 import { prepareManualAudio } from './manual-vad.mjs?v=20261210-secondary-wav-names';
-import { CONFIG } from './config.mjs';
+import { CONFIG } from './config.mjs?v=20261212-soniox-v6';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
 
 export function renderTranscript(result, speakers, timing = null) {
