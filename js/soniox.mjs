@@ -1,7 +1,7 @@
-import { renderSecondary, secondaryClips, secondaryNames } from './secondary-sections.mjs?v=20261210-secondary-wav-names';
+import { renderSecondary, secondaryClips, secondaryNames } from './secondary-sections.mjs?v=20261213-secondary-reimport';
 import { clockLabel } from './wav-timing.mjs?v=20261203-native-rate';
-import { prepareAudio } from './audio-import.mjs?v=20261210-secondary-wav-names';
-import { prepareManualAudio } from './manual-vad.mjs?v=20261210-secondary-wav-names';
+import { prepareAudio } from './audio-import.mjs?v=20261213-secondary-reimport';
+import { prepareManualAudio } from './manual-vad.mjs?v=20261213-secondary-reimport';
 import { CONFIG } from './config.mjs?v=20261212-soniox-v6';
 import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
 

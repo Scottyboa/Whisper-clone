@@ -223,6 +223,30 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     assert.equal(await evaluate("document.getElementById('transcript').value"),'00:00:00.000');
     assert.equal(await evaluate("document.getElementById('transcribeRetained').hidden"),true);
 
+    // Feed an actual Secondary rec download back through the same button.
+    // The original sections and clock offsets must survive in the new WAV.
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id), input=byId('secondaryFiles');
+      const transfer=new DataTransfer();
+      transfer.items.add(window.testDownloads[0]);
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('secondaryDialog').open");i++)await delay(20);
+    assert.equal(await evaluate("document.getElementById('secondaryDialog').open"),true);
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id), detector=byId('secondaryDetector');
+      detector.value='none';detector.dispatchEvent(new Event('change'));
+      byId('secondaryDownloadOnly').click();byId('secondaryApply').click();
+    })()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
+    const reselected=await evaluate(`(async()=>{
+      const {readSecondary}=await import('./js/secondary-sections.mjs');
+      const [original,again]=await Promise.all([0,3].map(index=>readSecondary(window.testDownloads[index])));
+      return {original:original.secondary,again:again.secondary,jobs:window.testJobs.length};
+    })()`);
+    assert.deepEqual(reselected.again,{...reselected.original,vad:false});
+    assert.equal(reselected.jobs,6);
+
     // Capture hum locally, reload, then send a filtered crop without loading
     // either detector. The test tone has opposite polarity in stereo.
     await evaluate(`(async()=>{

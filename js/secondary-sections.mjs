@@ -23,7 +23,7 @@ function recorderSource(name) {
   // Interpret explicit date-and-time labels as written, using UTC for arithmetic.
   const legacy = /^R-(\d{1,12})_(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_(?:SVOS|REC)\.wav$/i.exec(name || '');
   const stamped = /^(20\d{2})-(\d{2})-(\d{2})[ T_-](\d{6}|\d{2}[:/._-]\d{2}[:/._-]\d{2})\.(?:wav|mp3|flac|m4a|aac|ogg|opus|webm|mp4)$/i.exec(name || '') ||
-    /^(20\d{2})-(\d{2})-(\d{2})_(\d{2}-\d{2}-\d{2})_to_(?:20\d{2}-\d{2}-\d{2}_)?(?:[01]\d|2[0-3])-[0-5]\d-[0-5]\d_\((?:\d+h)?\d+m\d+s\)\.wav$/i.exec(name || '');
+    /^(?:secondary rec - )?(20\d{2})-(\d{2})-(\d{2})_(\d{2}-\d{2}-\d{2})_to_(?:20\d{2}-\d{2}-\d{2}_)?(?:[01]\d|2[0-3])-[0-5]\d-[0-5]\d_\((?:\d+h)?\d+m\d+s\)\.wav$/i.exec(name || '');
   if (!legacy && !stamped) throw new Error(`Unsupported secondary filename: ${name}. Expected a name like 1796280496.WAV, R-00001_2612022309_REC.WAV, 2026-12-02 23-09-48.mp3, 2026-12-08 002200.mp3, or 2026-12-10_09-48-20_to_14-09-12_(24m42s).wav.`);
   const [yyyy, mm, dd, hh, min, sec] = stamped
     ? [...stamped.slice(1, 4), ...stamped[4].match(/\d{2}/g)]
@@ -187,20 +187,28 @@ export async function readSecondary(file) {
   return {file:new File([head, payload], secondaryNames(map).wav, {type:'audio/wav'}), secondary:map};
 }
 
-// Each source occupies one contiguous span of the merged PCM. Make a clean
-// WAV for Soniox and express the timing ranges relative to that source's audio.
-export async function secondaryClips(file, map) {
-  const format = await wavFormat(file);
-  if (!format || format.encoding !== 1 || format.bits !== 16 || format.sampleRate !== map.sampleRate)
-    throw new Error('Unsupported secondary WAV format.');
+// Each source occupies one contiguous span of the merged PCM.
+export function secondaryAudioParts(file, map, format) {
   const groups = map.sources.map(() => []);
   for (const range of map.ranges) groups[range[2]].push(range);
   return map.sources.map((source, index) => {
     const ranges = groups[index];
-    if (!ranges.length) return {source, file:null, timing:null};
+    if (!ranges.length) return {source, ranges, pcm:null};
     const start = ranges[0][0];
     const [last, length] = ranges.at(-1);
     const pcm = file.slice(format.start + start * format.align, format.start + (last + length) * format.align);
+    return {source, ranges, pcm};
+  });
+}
+
+// Make a clean WAV for Soniox and express the timing ranges relative to that source's audio.
+export async function secondaryClips(file, map) {
+  const format = await wavFormat(file);
+  if (!format || format.encoding !== 1 || format.bits !== 16 || format.sampleRate !== map.sampleRate)
+    throw new Error('Unsupported secondary WAV format.');
+  return secondaryAudioParts(file, map, format).map(({source, ranges, pcm}) => {
+    if (!pcm) return {source, file:null, timing:null};
+    const start = ranges[0][0];
     const blob = wavBlob([pcm], null, format);
     let timing = null;
     if (ranges[0].length === 4) {

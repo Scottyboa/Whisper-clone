@@ -10,6 +10,10 @@ filename formats.
   `2026-12-10_09-48-20_to_14-09-12_(24m42s).wav`. The stop date may appear
   before the stop time in recordings that cross midnight. The first timestamp
   is used as the source's start label.
+- A WAV exported by Secondary rec, such as
+  `secondary rec - 2026-12-13_12-15-01_to_16-11-08_(2h38m46s).wav`. When the
+  WAV still contains its source metadata, the original sections and timestamps
+  carry over. Select **No VAD** to skip a second speech-detection pass.
 - Unix timestamp in seconds, such as `1796280496.WAV`. The number is the recording start time.
 - Recorder sequence and minute, such as `R-00058_2610251719_SVOS.WAV` or
   `R-00059_2610252019_REC.WAV`.

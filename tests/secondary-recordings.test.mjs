@@ -4,6 +4,7 @@ import { wavBlob } from '../js/audio.mjs';
 import { mergeSecondaryRecordings } from '../js/secondary-recordings.mjs';
 import { secondarySource, sortSecondaryFiles, secondaryNames, readSecondary, retainedSecondary, renderSecondary, secondaryClips, attachSecondary, validateSecondary } from '../js/secondary-sections.mjs';
 import { prepareAudio } from '../js/audio-import.mjs';
+import { keepDecodedAudio } from '../js/file-vad.mjs';
 import { renderTranscript, transcribeFile } from '../js/soniox.mjs';
 import { createManualVADSession, cancelManualVAD } from '../js/manual-vad.mjs';
 import { vadDownloadFile } from '../js/vad-download.mjs';
@@ -178,6 +179,26 @@ test('recording WAV names sort by the first timestamp, including a stop date aft
   assert.ok(sorted.every(({source})=>source.date==='2026-12-10'));
   assert.throws(()=>secondarySource('2026-02-30_09-48-20_to_14-09-12_(24m42s).wav'),/Invalid date or time/);
   assert.throws(()=>secondarySource(later.replace('.wav','.exe')),/Unsupported secondary filename/);
+});
+
+test('Secondary rec exports can be reselected and retain original sections and offsets in a mixed batch',async()=>{
+  const name='secondary rec - 2026-12-13_12-15-01_to_16-11-08_(2h38m46s).wav';
+  assert.equal(secondarySource(name).time,'12:15:01');
+  const first='2026-12-13_12-15-01.wav', middle='2026-12-13_15-00-00.wav', last='2026-12-13_16-11-08.wav';
+  const file=new File([wavBlob([new Int16Array(48000).fill(1000),new Int16Array(48000).fill(3000)],null,{sampleRate:48000})],name);
+  const exported=await attachSecondary(file,{version:4,sampleRate:48000,sources:[first,last].map(secondarySource),
+    ranges:[[0,48000,0,288000],[48000,48000,1,2160000]]});
+  const merged=await mergeSecondaryRecordings([source(middle,2000),exported],()=>{},()=>({
+    async prepare(file,_status,includeSourceOffsets){
+      const prepared=await prepareAudio(file);
+      return keepDecodedAudio({...prepared,includeSourceOffsets});
+    },close(){},
+  }),undefined,{detector:'none'});
+  const prepared=await prepareAudio(merged.file);
+  assert.deepEqual(prepared.secondary.sources.map(source=>source.name),[first,middle,last]);
+  assert.deepEqual(prepared.secondary.ranges,[[0,16000,0,96000],[16000,16000,1,0],[32000,16000,2,720000]]);
+  const samples=new DataView(await prepared.file.arrayBuffer());
+  assert.deepEqual([44,32044,64044].map(byte=>samples.getInt16(byte,true)),[1000,2000,3000]);
 });
 
 test('mixed recordings keep original speaker clocks through WAV download and a second VAD pass',async()=>{
