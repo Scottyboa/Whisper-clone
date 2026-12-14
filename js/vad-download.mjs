@@ -1,7 +1,7 @@
-import { attachSecondary } from './secondary-sections.mjs?v=20261213-secondary-reimport';
+import { attachSecondary } from './secondary-sections.mjs?v=20261214-timeline';
 import { timingChunk } from './wav-timing.mjs?v=20261203-native-rate';
 
-import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
+import { wavFormat } from './file-audio.mjs?v=20261214-timeline';
 
 // Manual VAD returns a clean provider WAV plus its separately composed clock
 // map. Keep that map in downloaded WAVs so reimport can still label clock times.

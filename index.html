@@ -6,12 +6,12 @@
   <meta name="referrer" content="no-referrer">
   <title>Whisper-clone</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=20261210-drive-import-times">
+  <link rel="stylesheet" href="style.css?v=20261214-timeline">
   <script defer src="vendor/ort/ort.min.js"></script>
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261213-secondary-reimport"></script>
+  <script type="module" src="js/app.mjs?v=20261214-timeline"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -67,7 +67,7 @@
   </dialog>
   <div id="recordingView" class="app">
     <aside aria-label="Recording history">
-      <h2>History</h2>
+      <div class="history-heading"><h2>History</h2><button id="clearHistory" type="button" disabled>Clear history</button></div>
       <div id="history" class="history"></div>
       <div id="historyDetail" class="history-detail" hidden></div>
     </aside>
@@ -91,7 +91,8 @@
       </header>
       <section class="record-panel" aria-label="Recording">
         <div class="record-status"><span id="dot" class="dot"></span><span id="recordStatus" role="status">Ready</span></div>
-        <div id="timer" class="timer" aria-label="Elapsed recording time">00:00:00</div>
+        <label class="switch"><input id="hideTimer" type="checkbox" aria-controls="timer" checked><span>Hide recording counter</span></label>
+        <div id="timer" class="timer" aria-label="Elapsed recording time" hidden>00:00:00</div>
         <div class="record-buttons">
           <button id="start" class="primary" type="button">Start</button>
           <button id="pause" type="button" disabled>Pause</button>
@@ -107,6 +108,7 @@
         </div>
         <div class="transcript-heading">
           <h2 id="model">Transcript</h2>
+          <label class="switch"><input id="hideTranscript" type="checkbox" aria-controls="transcript" checked><span>Hide transcription output</span></label>
           <label id="speakerControl" class="switch" hidden><input id="speakers" type="checkbox" checked><span>Speaker labels</span></label>
           <label class="switch" title="Apply a gentle 70 Hz rumble filter and level adjustment with up to 6 dB boost after Silero VAD, before downloads and transcription. Turn on to apply after VAD."><input id="audioEnhancement" type="checkbox"><span>Audio enhancement</span></label>
         </div>
@@ -131,7 +133,7 @@
             <button id="clearDrive" type="button">Clear Drive</button>
           </div>
         </div>
-        <textarea id="transcript" aria-label="Transcript" spellcheck="false"></textarea>
+        <textarea id="transcript" aria-label="Transcript" spellcheck="false" hidden></textarea>
         <div id="copyStatus" class="small-status" role="status" aria-live="polite"></div>
         <div id="message" role="status" aria-live="polite"></div>
         <div id="audioDownloadStatus" role="status" aria-live="polite"></div>
@@ -163,7 +165,7 @@
           <tr><th scope="row">Keep awake</th><td>On by default. Requests that the screen stay awake while this page is visible, if the browser supports it. Keep the computer awake and the tab open.</td></tr>
         </tbody></table>
         <p><strong>Timer and VAD:</strong> the timer shows elapsed time, including pauses. Silero voice activity detection keeps speech, with its padding and short pauses, for both transcription and the downloaded WAV. Removed silence and recording pauses are not restored. If no speech is detected, no audio file is downloaded.</p>
-        <p><strong>History:</strong> select a recording to see its date, start, stop, elapsed time and retained audio duration. History stores those details, not a playable audio archive.</p>
+        <p><strong>History:</strong> select a recording to see its date, start, stop, elapsed time and retained audio duration. Use <strong>Clear history</strong> to clear the local recording log for this tab.</p>
       </section>
       <section aria-labelledby="guideAutomatic">
         <h3 id="guideAutomatic">Stop and transcribe</h3>
@@ -208,7 +210,7 @@
         <p><strong>VAD processing:</strong> after Upload File, use this button to run Silero VAD on a WAV, FLAC or MP3 and download a speech-only <code>-VAD.wav</code>, without a Soniox key, transcription or Drive upload. The original file stays selected and is not overwritten. No speech means no download. The same model and thresholds are used as for manual transcription.</p>
         <p>With speaker labels enabled, recordings made by this app can show original clock times beside speaker turns, even after VAD removed silence. Downloaded WAVs preserve available clock metadata, including after manual VAD processing. Playback is shortened, so its positions no longer match elapsed time from the original recording start.</p>
         <p>Every manual transcription runs VAD, including WAV and FLAC files from other recorders. App-generated FLACs first recover the audio kept by the original VAD, then run the manual VAD pass. Existing clock metadata is preserved through further trimming; files without it do not gain original clock times. Preparation can take several minutes for long files. A decoding or VAD failure stops the upload so the full file is never submitted as a fallback. Older app-generated FLACs remain supported for import and VAD processing.</p>
-        <p><strong>Secondary rec:</strong> select timestamped files, such as <code>1796280496.WAV</code>, <code>2026-12-02 23-09-48.mp3</code>, or <code>R-00058_2610251719_SVOS.WAV</code>. Choose Silero, FireRedVAD, or No VAD. Select one WAV to crop it before processing. Use <strong>Capture hum</strong> with a short hum-only WAV to save its frequency, then select <strong>Remove saved hum</strong> in Secondary rec to filter it before speech detection. Choose transcription, one merged WAV download, or both. Soniox transcribes each recording separately, and the app joins the results with filename dates and times. WAV download only runs locally and preserves the current transcript. Automatic OneDrive export is optional.</p>
+        <p><strong>Secondary rec:</strong> select timestamped files, such as <code>1796280496.WAV</code>, <code>2026-12-02 23-09-48.mp3</code>, or <code>R-00058_2610251719_SVOS.WAV</code>. Choose Silero, FireRedVAD, or No VAD. Use <strong>+ Add range</strong> to keep parts of the recording timeline before processing. Use <strong>Capture hum</strong> with a short hum-only WAV to save its frequency, then select <strong>Remove saved hum</strong> in Secondary rec to filter it before speech detection. Choose transcription, one merged WAV download, or both. Soniox transcribes each recording separately, and the app joins the results with filename dates and times. WAV download only runs locally and preserves the current transcript. Automatic OneDrive export is optional.</p>
         <p><strong>Clear</strong> beside Import Key removes the Soniox key from this tab’s session after confirmation. It does not delete Drive files.</p>
       </section>
       <section aria-labelledby="guideDrive">
@@ -263,7 +265,7 @@
           <label>To time <input id="driveImportToTime" type="time" aria-describedby="driveImportDateError" disabled></label>
         </div>
       </div>
-      <p id="driveImportDateHelp" class="drive-import-help">Blank times include the whole day at that boundary. Times use your device’s time zone and apply to the inserted text. The ZIP includes all files.</p>
+      <p id="driveImportDateHelp" class="drive-import-help">Both dates default to today. Clear both dates for all dates. Blank times include the whole day at that boundary. The filter uses your device’s time zone and applies to the inserted text. The ZIP includes all files.</p>
       <p id="driveImportDateError" class="drive-import-date-error" role="status" hidden></p>
     </fieldset>
     <p id="driveImportHelp" class="drive-import-help">Inserting COMPLETE.txt replaces the current transcript.</p>
@@ -304,6 +306,36 @@
       </div>
       <p id="secondaryCropHelp" class="secondary-crop-help">Times are relative to the start of the file. Use MM:SS or HH:MM:SS.</p>
       <p id="secondaryCropError" class="devices-message" role="status"></p>
+    </fieldset>
+    <fieldset id="secondaryCropRanges" class="drive-folder-options" hidden>
+      <legend>Keep time ranges</legend>
+      <div class="secondary-range-tools">
+        <label>Timeline <select id="secondaryCropMode">
+          <option value="clock">Recording date and time</option>
+          <option value="elapsed">Time within selection</option>
+        </select></label>
+        <button id="secondaryAddRange" type="button">+ Add range</button>
+      </div>
+      <p class="secondary-crop-help">Ranges can span files in recording order. Time within selection starts at 00:00 and joins the file audio end to end.</p>
+      <div id="secondaryCropRows"></div>
+      <p id="secondaryCropSelection" class="secondary-crop-help" role="status"></p>
+      <ul id="secondaryCropPreview" class="secondary-crop-preview" aria-label="Audio selected by file"></ul>
+      <p id="secondaryRangeError" class="devices-message" role="status"></p>
+      <template id="secondaryCropRowTemplate">
+        <div class="secondary-range-row">
+          <div class="secondary-crop-fields" data-clock-fields>
+            <div class="secondary-crop-bound"><label>From date<input type="date" data-crop="fromDate"></label>
+              <label>From time<input type="time" step="1" data-crop="fromTime"></label></div>
+            <div class="secondary-crop-bound"><label>To date<input type="date" data-crop="toDate"></label>
+              <label>To time<input type="time" step="1" data-crop="toTime"></label></div>
+          </div>
+          <div class="secondary-crop-fields" data-elapsed-fields hidden>
+            <label>From<input type="text" data-crop="fromElapsed" placeholder="HH:MM:SS"></label>
+            <label>To<input type="text" data-crop="toElapsed" placeholder="HH:MM:SS"></label>
+          </div>
+          <button type="button" data-remove-range>Remove range</button>
+        </div>
+      </template>
     </fieldset>
     <fieldset class="drive-folder-options"><legend>Output</legend>
     <label class="drive-import-option"><input id="secondaryTranscribeOnly" type="checkbox"><span>Transcribe only</span></label>

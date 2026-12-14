@@ -1,6 +1,6 @@
-import { retainedSecondary } from './secondary-sections.mjs?v=20261213-secondary-reimport';
+import { retainedSecondary } from './secondary-sections.mjs?v=20261214-timeline';
 import { SAMPLE_RATE, VAD_RULES, interleavePCM, wavBlob } from './audio.mjs?v=20261203-native-rate';
-import { cropWavFormat, wavFormat } from './file-audio.mjs?v=20261206-secondary-hum';
+import { cropFrameRanges, cropWavFormat, wavFormat } from './file-audio.mjs?v=20261214-timeline';
 import { validateTiming } from './wav-timing.mjs?v=20261203-native-rate';
 
 // Streaming box resampling follows the averaging used by the pinned live VAD.
@@ -55,8 +55,25 @@ export function retainedTiming(timing, ranges, keptSamples) {
   return result;
 }
 
-function preparedWav({file, timing, secondary, includeSourceOffsets}, parts, format, ranges, samples, useVAD) {
+function mapCropOffsets(crop, ranges) {
+  let index = 0, offset = 0;
+  const result = [];
+  for (const [start, length] of ranges) {
+    const end = start + length;
+    while (index < crop.length && offset < end) {
+      const [original, size] = crop[index], next = offset + size;
+      const first = Math.max(start, offset), last = Math.min(end, next);
+      if (last > first) result.push([original + first - offset, last - first]);
+      if (next > end) break;
+      offset = next; index++;
+    }
+  }
+  return result;
+}
+
+function preparedWav({file, timing, secondary, includeSourceOffsets, audioRanges}, parts, format, ranges, samples, useVAD) {
   const result = new File([wavBlob(parts, null, format)], (file.name || 'audio').replace(/\.[^.]*$/, '') + '.wav', {type:'audio/wav'});
+  if (audioRanges) ranges = mapCropOffsets(cropFrameRanges(audioRanges, format.sampleRate), ranges);
   return { file:result, timing:retainedTiming(timing, ranges, samples),
     ...(includeSourceOffsets ? {sourceOffsets:ranges} : {}),
     ...(secondary ? {secondary:retainedSecondary(useVAD ? {...secondary, vad:true} : secondary, ranges, samples)} : {}) };
@@ -68,10 +85,13 @@ export async function keepDecodedAudio(prepared, chunks, progress = () => {}) {
   const startFrame = wavCrop?.startFrame ?? 0;
   // Avoid decoding, quantizing or copying untouched PCM16 WAV samples.
   if (format?.encoding === 1 && format.bits === 16 && format.size) {
-    const samples = format.size / format.align;
+    const frames = format.size / format.align;
+    const selected = prepared.audioRanges ? cropFrameRanges(prepared.audioRanges, format.sampleRate, frames) : [[0, frames]];
+    const samples = selected.reduce((sum, [, length]) => sum + length, 0);
+    if (!samples) return {empty:true};
+    const parts = selected.map(([start, length]) => file.slice(format.start + start * format.align, format.start + (start + length) * format.align));
     progress(1);
-    return preparedWav(prepared, [file.slice(format.start, format.start + format.size)],
-      format, [[startFrame, samples]], samples, false);
+    return preparedWav(prepared, parts, format, [[startFrame, samples]], samples, false);
   }
   const parts = [];
   let sampleRate, channels, samples = 0, reported = -1;
@@ -85,6 +105,7 @@ export async function keepDecodedAudio(prepared, chunks, progress = () => {}) {
     const percent = Math.floor(chunk.progress * 100);
     if (percent !== reported) { reported = percent; progress(Math.min(.99, chunk.progress)); }
   }
+  if (!samples && prepared.audioRanges) return {empty:true};
   if (!samples) throw new Error('The selected audio is empty.');
   progress(1);
   return preparedWav(prepared, parts, {sampleRate, channels}, [[startFrame, samples]], samples, false);

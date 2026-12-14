@@ -70,9 +70,48 @@ export function cropWavFormat(format, wavCrop) {
   return { ...format, start:format.start + startFrame * format.align, size:(endFrame - startFrame) * format.align };
 }
 
-export async function* decodeFileChunks(file, { flacDecoder, decodeOther, wavCrop } = {}) {
+export function cropFrameRanges(audioRanges, rate, frames = Infinity) {
+  return audioRanges.flatMap(([from, to]) => {
+    const start = Math.round(from * rate / 1000), end = Math.min(frames, Math.round(to * rate / 1000));
+    return end > start ? [[start, end - start]] : [];
+  });
+}
+
+export async function* cropDecodedChunks(chunks, audioRanges) {
+  let ranges, offset = 0, index = 0;
+  for await (const chunk of chunks) {
+    ranges ??= cropFrameRanges(audioRanges, chunk.sampleRate);
+    const end = offset + chunk.channelData[0].length;
+    while (index < ranges.length && ranges[index][0] < end) {
+      const [start, length] = ranges[index], first = Math.max(start, offset), last = Math.min(start + length, end);
+      if (last > first) yield {...chunk, channelData:chunk.channelData.map(ch => ch.subarray(first - offset, last - offset))};
+      if (start + length > end) break;
+      index++;
+    }
+    if (index === ranges.length) return;
+    offset = end;
+  }
+}
+
+export async function* decodeFileChunks(file, { flacDecoder, decodeOther, wavCrop, audioRanges } = {}) {
   const format = cropWavFormat(await wavFormat(file), wavCrop);
-  if (format) { yield* wavChunks(file, format); return; }
+  if (format) {
+    if (!audioRanges) { yield* wavChunks(file, format); return; }
+    const ranges = cropFrameRanges(audioRanges, format.sampleRate, format.size / format.align);
+    const frames = ranges.reduce((sum, [, length]) => sum + length, 0);
+    let processed = 0;
+    for (const [start, length] of ranges) {
+      const slice = {...format, start:format.start + start * format.align, size:length * format.align};
+      for await (const chunk of wavChunks(file, slice)) yield {...chunk, progress:(processed + chunk.progress * length) / frames};
+      processed += length;
+    }
+    return;
+  }
+  const chunks = decodeCompressedChunks(file, flacDecoder, decodeOther);
+  yield* audioRanges ? cropDecodedChunks(chunks, audioRanges) : chunks;
+}
+
+async function* decodeCompressedChunks(file, flacDecoder, decodeOther) {
   if (file.size >= 42 && text(new Uint8Array(await file.slice(0, 4).arrayBuffer())) === 'fLaC') {
     const header = new DataView(await file.slice(0, 42).arrayBuffer());
     if ((header.getUint8(4) & 127) !== 0 || header.getUint32(4, false) % 16777216 !== 34)

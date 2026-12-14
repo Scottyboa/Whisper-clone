@@ -9,6 +9,7 @@ import * as audio from '../js/audio.mjs';
 import { createDriveImportPrompt } from '../js/drive-import-prompt.mjs';
 import { AppGuide } from '../js/app-guide.mjs';
 import { createSecondaryPrompt } from '../js/secondary-prompt.mjs';
+import { createSecondaryCropControls } from '../js/secondary-crop-controls.mjs';
 import { wavFormat } from '../js/file-audio.mjs';
 import { vadDownloadFile } from '../js/vad-download.mjs';
 import { mergeSecondaryRecordings as realMerge } from '../js/secondary-recordings.mjs';
@@ -20,7 +21,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
 const app = readFileSync(new URL('../js/app.mjs', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '');
 function harness({ key = 'soniox-key', speech = true, timed = false, transcribe, upload, onCapture, onDrain, downloadError = false, abortConfirmed = true, readDrive, prepareVAD, secondaryMerge, authorize, enhancement = false, enhance, wakeLock } = {}) {
-  const elements = new Map(), downloads = [], transcriptions = [], uploads = [], commands = [], captures = [], importCalls = [], authCalls=[], enhancements=[];
+  const elements = new Map(), downloads = [], transcriptions = [], uploads = [], commands = [], captures = [], importCalls = [], authCalls=[], enhancements=[], removedStorage=[];
   const makeElement = () => ({
     value: '', checked: false, disabled: false, textContent: '', children: [], listeners: new Map(),
     classList: { toggle() {}, add() {}, remove() {} },
@@ -63,9 +64,9 @@ function harness({ key = 'soniox-key', speech = true, timed = false, transcribe,
     ...audio, download: (blob,name) => { downloads.push({blob,name}); if(downloadError)throw new Error('download blocked'); }, Recorder, MailControl: Mail, TranscriptDrive: Drive,
     prepareManualAudio: prepareVAD || (async source => ({file:new File([audio.wavBlob([new Int16Array(16000)])],source.name.replace(/\.[^.]*$/,'')+'.wav',{type:'audio/wav'}),timing:null})),
     vadDownloadFile, wavFormat, sortSecondaryFiles, secondaryNames, mergeSecondaryRecordings: secondaryMerge || ((files,status)=>realMerge(files,status,()=>({prepare:async file=>({file,timing:null}),close(){}}))), cancelFlacTasks(){}, cancelManualVAD(){},
-    PrivacyView: class {}, AppGuide, File, createDriveImportPrompt, createSecondaryPrompt, DeviceControl:Devices, DevicesPanel:class{dispose(){}},createAbortPrompt:()=>async()=>abortConfirmed,
+    PrivacyView: class {}, AppGuide, File, createDriveImportPrompt, createSecondaryPrompt, createSecondaryCropControls, DeviceControl:Devices, DevicesPanel:class{dispose(){}},createAbortPrompt:()=>async()=>abortConfirmed,
     transcribeFile: async (...args) => { transcriptions.push(args); return transcribe ? transcribe(...args) : 'Speaker 1: Hello\n\nSpeaker 2: Hi'; },
-    sessionStorage: {getItem: name => name.endsWith('soniox-key') ? key : null, setItem() {}, removeItem() {}},
+    sessionStorage: {getItem: name => name.endsWith('soniox-key') ? key : null, setItem() {}, removeItem(name) {removedStorage.push(name);}},
     document: {visibilityState:'visible',getElementById:el,querySelector:makeElement,createElement:makeElement,createTextNode:text=>({text}),addEventListener() {}},
     window: {opener:null,addEventListener() {}}, location: {}, navigator: {wakeLock}, setInterval() {}, confirm:()=>true,
   });
@@ -74,12 +75,31 @@ function harness({ key = 'soniox-key', speech = true, timed = false, transcribe,
   const defaultEnhancement=el('audioEnhancement').checked;
   // Existing byte-for-byte regression cases exercise the explicit opt-out.
   el('audioEnhancement').checked=enhancement;
-  return { el, downloads, transcriptions, uploads, commands, captures, recorder, mail, devices, importCalls, authCalls, enhancements, defaultEnhancement, advance: ms => {now+=ms;} };
+  return { el, downloads, transcriptions, uploads, commands, captures, recorder, mail, devices, importCalls, authCalls, enhancements, defaultEnhancement, removedStorage, advance: ms => {now+=ms;} };
 }
 const commandMail = (overrides={}) => ({id:'command-id', subject:'', body:{contentType:'text',content:'stop and transcribe'},
   from:{emailAddress:{address:'self@example.com'}}, sender:{emailAddress:{address:'self@example.com'}},
   toRecipients:[{emailAddress:{address:'self@example.com'}}], receivedDateTime:'2026-10-15T08:00:00Z', ...overrides});
 const parse = message => parseCommand(message,new Set(['self@example.com']),Date.parse('2026-10-15T07:59:00Z'),Date.parse('2026-10-15T08:00:10Z'));
+
+test('counter and transcript start hidden and clear history removes only the local recording log',async()=>{
+  const h=harness();
+  for (const [id, field] of [['hideTimer','timer'],['hideTranscript','transcript']]) {
+    assert.equal(h.el(id).checked,true);assert.equal(h.el(field).hidden,true);
+    h.el(id).checked=false;h.el(id).listeners.get('change')();assert.equal(h.el(field).hidden,false);
+  }
+  assert.equal(h.el('clearHistory').disabled,true);
+  await h.mail.onCommand('start');h.advance(1000);await h.mail.onCommand('stop');
+  assert.equal(h.el('history').children.length,1);
+  h.el('history').children[0].listeners.get('click')();
+  assert.equal(h.el('historyDetail').hidden,false);
+  const downloadCount=h.downloads.length;
+  h.el('clearHistory').listeners.get('click')();
+  assert.deepEqual(h.removedStorage,['whisper-clone.recordings']);
+  assert.equal(h.el('history').children.length,0);assert.equal(h.el('historyDetail').hidden,true);
+  assert.equal(h.el('clearHistory').disabled,true);assert.equal(h.downloads.length,downloadCount);
+  assert.deepEqual([h.authCalls.length,h.importCalls.length,h.uploads.length],[0,0,0]);
+});
 
 test('the guide opens during recording and transcription without changing either workflow',async()=>{
   const gate=deferred(),h=harness({transcribe:()=>gate.promise});
@@ -421,6 +441,8 @@ test('Drive import defaults to both choices and pastes the exact COMPLETE text w
   assert.equal(h.el('transcript').value,'COMPLETE.txt\n\nrecording.txt\n\nSpeaker 1: Imported text');
   assert.equal(h.downloads.length,1);assert.equal(h.downloads[0].name,'Transcripts.zip');assert.equal(h.importCalls[0].includeZip,true);
   assert.deepEqual(Array.from(h.importCalls[0].folders),['Transcripts']);
+  const today=audio.dateStamp(new Date());
+  assert.deepEqual({...h.importCalls[0].dateRange},{from:today,to:today});
   assert.equal(h.el('driveImportDialog').open,false);assert.equal(h.recorder.state,'recording');assert.equal(h.el('exportDrive').disabled,false);
 });
 
@@ -473,7 +495,7 @@ test('Drive import validates and snapshots dates only when inserting COMPLETE te
   assert.equal(h.importCalls[0].includeZip,true);
 
   work=h.el('importDrive').listeners.get('click')();
-  assert.equal(from.value,'');assert.equal(to.value,'');
+  assert.equal(from.value,audio.dateStamp(new Date()));assert.equal(to.value,from.value);
   from.value='2026-12-09';to.value='2026-12-07';
   h.el('driveImportPaste').checked=false;h.el('driveImportPaste').listeners.get('change')();
   assert.equal(h.el('driveImportDates').hidden,true);assert.equal(apply.disabled,false);
@@ -494,7 +516,8 @@ test('Drive import enables optional times for the chosen dates and rejects a rev
   const h=harness(), from=h.el('driveImportFrom'), to=h.el('driveImportTo'), apply=h.el('driveImportApply');
   const fromTime=h.el('driveImportFromTime'), toTime=h.el('driveImportToTime');
   let work=h.el('importDrive').listeners.get('click')();
-  assert.equal(fromTime.disabled,true);assert.equal(toTime.disabled,true);
+  assert.equal(fromTime.disabled,false);assert.equal(toTime.disabled,false);
+  to.value='';to.listeners.get('input')();
   from.value='2026-12-09';from.listeners.get('input')();
   assert.equal(fromTime.disabled,false);assert.equal(toTime.disabled,true);
   to.value=from.value;to.listeners.get('input')();assert.equal(toTime.disabled,false);
@@ -506,7 +529,7 @@ test('Drive import enables optional times for the chosen dates and rejects a rev
   assert.deepEqual({...h.importCalls[0].dateRange},
     {from:'2026-12-09',to:'2026-12-09',fromTime:'14:00',toTime:'14:00'});
   work=h.el('importDrive').listeners.get('click')();
-  assert.equal(fromTime.value,'');assert.equal(toTime.value,'');assert.equal(fromTime.disabled,true);
+  assert.equal(fromTime.value,'');assert.equal(toTime.value,'');assert.equal(fromTime.disabled,false);
   h.el('driveImportClose').listeners.get('click')();await work;
 });
 

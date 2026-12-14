@@ -1,7 +1,7 @@
 import { duration, wavBlob } from './audio.mjs?v=20261203-native-rate';
 
 import { validSampleRate } from './wav-timing.mjs?v=20261203-native-rate';
-import { wavFormat } from './file-audio.mjs?v=20261203-native-rate';
+import { wavFormat } from './file-audio.mjs?v=20261214-timeline';
 
 const CHUNK = 'wcsr', MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_SECONDARY_FILES = 1000;
@@ -48,6 +48,13 @@ export function secondarySource(name) {
   const {at, ...source} = recorderSource(name);
   return source;
 }
+export function secondarySourceClock(source) {
+  if (source.clock) return source.clock;
+  const epoch = unixStart(source.name);
+  if (Number.isFinite(epoch)) return {epoch, timeZone:RECORDER_TIME_ZONE};
+  const time = source.time.length === 5 ? `${source.time}:00` : source.time;
+  return {epoch:Date.parse(`${source.date}T${time}Z`), timeZone:'UTC'};
+}
 export function sortSecondaryFiles(files) {
   if (!files?.length || files.length > MAX_SECONDARY_FILES) throw new Error(`Choose between 1 and ${MAX_SECONDARY_FILES} secondary audio files.`);
   const seen = new Set();
@@ -74,7 +81,13 @@ export function validateSecondary(value, samples) {
     if (expected.date !== source.date || expected.time !== source.time || (raw.time.length === 8 && value.version !== 4))
       throw new Error('Secondary recording dates do not match their filenames.');
     const {at, ...label} = raw;
-    return label;
+    if (source.clock === undefined) return label;
+    const {epoch, timeZone} = source.clock || {};
+    if (value.version !== 4 || raw.time.length !== 8 || !Number.isFinite(epoch) || epoch <= 0 ||
+        epoch > 8640000000000000 || typeof timeZone !== 'string') throw new Error('Invalid secondary recording clock.');
+    try { new Intl.DateTimeFormat('en', {timeZone}).format(epoch); }
+    catch { throw new Error('Invalid secondary recording clock.'); }
+    return {...label, clock:{epoch, timeZone}};
   });
   const sorted = sortSecondaryFiles(sources.map(source => ({name:source.name})));
   if (sorted.some((item, index) => item.source.name !== sources[index].name)) throw new Error('Secondary recordings are out of order.');
@@ -90,6 +103,8 @@ export function validateSecondary(value, samples) {
     if (range.length !== (stamped ? 4 : 3) || (stamped && (!Number.isSafeInteger(sourceStart) ||
         !Number.isSafeInteger(sourceStart + length) || sourceStart < (source === previous ? previousEnd : 0))))
       throw new Error('Invalid secondary recording timestamps.');
+    if (sources[source].clock && sources[source].clock.epoch + (sourceStart + length) * 1000 / value.sampleRate > 8640000000000000)
+      throw new Error('Invalid secondary recording clock.');
     offset += length; previous = source; previousEnd = stamped ? sourceStart + length : 0;
     return range.slice();
   });
@@ -212,12 +227,10 @@ export async function secondaryClips(file, map) {
     const blob = wavBlob([pcm], null, format);
     let timing = null;
     if (ranges[0].length === 4) {
-      const unix = unixStart(source.name);
-      const timestamped = Number.isFinite(unix);
-      const epoch = timestamped ? unix : Date.parse(`${source.date}T${source.time}Z`);
+      const {epoch, timeZone} = secondarySourceClock(source);
       timing = {
         sampleRate:format.sampleRate,
-        timeZone:timestamped ? RECORDER_TIME_ZONE : 'UTC',
+        timeZone,
         segments:ranges.map(([offset, size, , sourceStart]) =>
           [offset - start, size, epoch + sourceStart * 1000 / format.sampleRate]),
       };

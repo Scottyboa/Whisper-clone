@@ -45,7 +45,13 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
         const setup=`<script>
           sessionStorage.setItem('whisper-clone.soniox-key','fixture-only');
           window.testPayloads=[];window.testJobs=[];window.testDownloads=[];window.testDriveUploads=[];window.testDriveAuth=[];window.testDeletes=[];
-          const nativeURL=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{window.testDownloads.push(blob);return nativeURL(blob)};
+          const objectURLs=new Map(),nativeURL=URL.createObjectURL.bind(URL),nativeRevoke=URL.revokeObjectURL.bind(URL);
+          URL.createObjectURL=blob=>{const url=nativeURL(blob);objectURLs.set(url,blob);return url};
+          URL.revokeObjectURL=url=>{objectURLs.delete(url);nativeRevoke(url)};
+          document.addEventListener('click',event=>{
+            const link=event.target.closest('a[download]');
+            if(link&&objectURLs.has(link.href))window.testDownloads.push(objectURLs.get(link.href));
+          });
           const nativeFetch=fetch.bind(window);
           window.fetch=async(url,options={})=>{
             if(!String(url).includes('soniox.com'))return nativeFetch(url,options);
@@ -246,6 +252,47 @@ test('Chrome Secondary rec supports batch outputs, hum capture, cropping, real S
     })()`);
     assert.deepEqual(reselected.again,{...reselected.original,vad:false});
     assert.equal(reselected.jobs,6);
+
+    // Two consecutive files, two overlapping keep ranges and no Soniox key.
+    // Exercise the real crop controls and audio preparation at the WAV-to-MP3 boundary.
+    await evaluate(`(async()=>{
+      const input=document.getElementById('secondaryFiles'), transfer=new DataTransfer();
+      for(const [path,name,type] of [['last.mp3','2026-12-14 10-00-02.mp3','audio/mpeg'],
+        ['silent.wav','2026-12-14 10-00-00.wav','audio/wav']]) {
+        const audio=await(await fetch('/'+path)).blob();
+        transfer.items.add(new File([audio],name,{type}));
+      }
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('secondaryDialog').open");i++)await delay(20);
+    const rangeDefaults=await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id);
+      byId('secondaryAddRange').click();byId('secondaryAddRange').click();
+      const today=new Date(), expected=[today.getFullYear(),today.getMonth()+1,today.getDate()].map((n,i)=>String(n).padStart(i?2:4,'0')).join('-');
+      const rows=[...byId('secondaryCropRows').children];
+      const dates=rows.flatMap(row=>[...row.querySelectorAll('[type=date]')]);
+      const defaults=dates.length===4 && dates.every(input=>input.value===expected);
+      for(const input of dates)input.value='2026-12-14';
+      for(const [index,[from,to]] of [['10:00:01','10:00:03'],['10:00:02','10:00:04']].entries()){
+        rows[index].querySelector('[data-crop=fromTime]').value=from;
+        const end=rows[index].querySelector('[data-crop=toTime]');end.value=to;end.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      return defaults;
+    })()`);
+    assert.equal(rangeDefaults,true);
+    for(let i=0;i<100&&!await evaluate("document.getElementById('secondaryCropSelection').textContent.includes('00:00:03')");i++)await delay(25);
+    assert.match(await evaluate("document.getElementById('secondaryCropSelection').textContent"),/2 of 2 files.*00:00:03/);
+    await evaluate(`(()=>{
+      const byId=id=>document.getElementById(id),detector=byId('secondaryDetector');
+      detector.value='none';detector.dispatchEvent(new Event('change'));
+      byId('secondaryDownloadOnly').click();byId('secondaryApply').click();
+    })()`);
+    for(let i=0;i<400&&await evaluate("document.getElementById('secondaryRec').disabled");i++)await delay(30);
+    const croppedRanges=await evaluate(`(async()=>{
+      const {readSecondary}=await import('./js/secondary-sections.mjs');
+      return (await readSecondary(window.testDownloads[4])).secondary.ranges;
+    })()`);
+    assert.deepEqual(croppedRanges,[[0,16000,0,16000],[16000,32000,1,0]]);
 
     // Capture hum locally, reload, then send a filtered crop without loading
     // either detector. The test tone has opposite polarity in stereo.

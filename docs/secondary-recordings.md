@@ -25,7 +25,16 @@ sort by the displayed date and time, then by recorder sequence for tied legacy
 clips. The app validates names and rejects duplicates. File modification times
 are ignored. Explicit date and time labels use years 2000–2099.
 
-With one PCM or IEEE float WAV selected, the same dialog offers **Crop audio**.
+Use **Keep time ranges → + Add range** to keep multiple sections before
+processing. **Recording date and time** matches the recorder's clock, including
+original clock metadata in supported WAVs. Both date fields start at your
+device's current date. Clock ranges may cover several files and recorded gaps
+contribute zero audio. **Time within selection** measures from the start of the
+first file and joins selected files end to end in recording order. Use it when
+an already trimmed file lacks a reliable clock. Overlapping ranges count once.
+The preview lists the matching files and their selected durations before VAD.
+
+With one PCM or IEEE float WAV selected, the same dialog also offers **Crop audio**.
 Start and End are positions within the file, with the whole file selected by
 default. Use MM:SS or HH:MM:SS, with optional fractional seconds. The decoder
 reads only the selected sample range before hum removal or speech detection. For filenames with second-precision start times, the transcript and generated WAV metadata include the original

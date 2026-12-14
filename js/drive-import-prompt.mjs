@@ -1,3 +1,5 @@
+import { dateStamp } from './audio.mjs?v=20261203-native-rate';
+
 export function createDriveImportPrompt({dialog, paste, zip, apply, close, folders = [], title, importOptions, help,
   dateFields, fromDate, toDate, fromTime, toTime, dateError}) {
   let resolve = null, action = 'import';
@@ -55,7 +57,8 @@ export function createDriveImportPrompt({dialog, paste, zip, apply, close, folde
     if (help) help.textContent = action === 'import' ? 'Selected folders are combined into COMPLETE.txt. Inserting replaces the current transcript.' :
       action === 'export' ? 'Save the current text to each selected folder.' : 'Only TXT files directly inside the selected folders are cleared. Confirmation follows.';
     folders.forEach((folder, index) => { folder.input.checked = index === 0; });
-    for (const input of [fromDate, toDate, fromTime, toTime]) input.value = '';
+    fromDate.value = toDate.value = action === 'import' ? dateStamp(new Date()) : '';
+    fromTime.value = toTime.value = '';
     paste.checked = true; zip.checked = true; update();
     return new Promise(done => { resolve=done;dialog.showModal();apply.focus(); });
   };

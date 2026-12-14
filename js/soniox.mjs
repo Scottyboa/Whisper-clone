@@ -1,9 +1,9 @@
-import { renderSecondary, secondaryClips, secondaryNames } from './secondary-sections.mjs?v=20261213-secondary-reimport';
+import { renderSecondary, secondaryClips, secondaryNames } from './secondary-sections.mjs?v=20261214-timeline';
 import { clockLabel } from './wav-timing.mjs?v=20261203-native-rate';
-import { prepareAudio } from './audio-import.mjs?v=20261213-secondary-reimport';
-import { prepareManualAudio } from './manual-vad.mjs?v=20261213-secondary-reimport';
+import { prepareAudio } from './audio-import.mjs?v=20261214-timeline';
+import { prepareManualAudio } from './manual-vad.mjs?v=20261214-timeline';
 import { CONFIG } from './config.mjs?v=20261212-soniox-v6';
-import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261203-native-rate';
+import { enhanceAudioFile } from './audio-enhancement.mjs?v=20261214-timeline';
 
 export function renderTranscript(result, speakers, timing = null) {
   const tokens = Array.isArray(result.tokens) ? result.tokens : [];

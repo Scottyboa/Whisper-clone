@@ -1,7 +1,7 @@
 import { VAD_RULES, validSileroThreshold } from './audio.mjs?v=20261207-silero-duration';
-import { decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261206-secondary-hum';
-import { keepDecodedAudio, trimDecodedAudio } from './file-vad.mjs?v=20261213-secondary-reimport';
-import { removeHum } from './hum-filter.mjs?v=20261206-secondary-hum';
+import { cropDecodedChunks, decodeFileChunks, decodedChunks } from './file-audio.mjs?v=20261214-timeline';
+import { keepDecodedAudio, trimDecodedAudio } from './file-vad.mjs?v=20261214-timeline';
+import { removeHum } from './hum-filter.mjs?v=20261214-timeline';
 
 let nativeResolve, nativeReject, modelPromise;
 const fireRedThresholds = [[.40, .30], [.30, .23], [.20, .15]];
@@ -47,6 +47,7 @@ self.onmessage = async ({ data }) => {
     });
     const chunks = decodeFileChunks(prepared.file, {
       wavCrop: prepared.wavCrop,
+      audioRanges: prepared.audioRanges,
       flacDecoder: async () => {
         const { FLACDecoder } = await import('../vendor/flac/flac-decoder.min.mjs');
         const decoder = new FLACDecoder(); await decoder.ready; return decoder;
@@ -68,7 +69,8 @@ self.onmessage = async ({ data }) => {
       if (!error.nativeExpected || error.nativeExpected > 32000000) throw error;
       const native = await decodeOther(error.nativeRate);
       if (native.sampleRate !== error.nativeRate || native.channelData.some(ch => Math.abs(ch.length - error.nativeExpected) > 1)) throw error;
-      result = await prepare(decodedChunks(native));
+      const decoded = decodedChunks(native);
+      result = await prepare(prepared.audioRanges ? cropDecodedChunks(decoded, prepared.audioRanges) : decoded);
     }
     self.postMessage({ result });
   } catch (error) { self.postMessage({ error: error.message || 'Audio preparation failed.' }); }
