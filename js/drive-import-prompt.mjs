@@ -1,5 +1,7 @@
 import { dateStamp } from './audio.mjs?v=20261203-native-rate';
 
+const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
 export function createDriveImportPrompt({dialog, paste, zip, apply, close, folders = [], title, importOptions, help,
   dateFields, fromDate, toDate, fromTime, toTime, dateError}) {
   let resolve = null, action = 'import';
@@ -8,8 +10,11 @@ export function createDriveImportPrompt({dialog, paste, zip, apply, close, folde
   const showDates = () => action === 'import' && paste.checked;
   const invalidDates = () => {
     if (!showDates()) return '';
-    if ([fromDate, toDate, fromTime, toTime].some(input => !input.disabled && input.validity?.valid === false)) {
-      return 'Enter valid dates and times.';
+    if ([fromDate, toDate].some(input => input.validity?.valid === false)) {
+      return 'Enter valid dates.';
+    }
+    if ([fromTime, toTime].some(input => !input.disabled && input.value && !clockTime.test(input.value))) {
+      return 'Enter times in 24-hour HH:MM format, e.g. 14:30.';
     }
     if (fromDate.value && toDate.value && (fromDate.value > toDate.value ||
         (fromDate.value === toDate.value && fromTime.value && toTime.value && fromTime.value > toTime.value))) {

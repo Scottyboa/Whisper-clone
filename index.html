@@ -11,7 +11,7 @@
   <script defer src="vendor/vad/bundle.min.js"></script>
   <script defer src="vendor/msal/msal-browser.min.js"></script>
   <script defer src="vendor/jszip/jszip.min.js"></script>
-  <script type="module" src="js/app.mjs?v=20261214-timeline"></script>
+  <script type="module" src="js/app.mjs?v=20261215-clock"></script>
 </head>
 <body>
   <div class="privacy-controls">
@@ -258,14 +258,14 @@
       <div class="drive-import-date-fields">
         <div class="drive-import-date-bound">
           <label>From date <input id="driveImportFrom" type="date" max="9999-12-31" aria-describedby="driveImportDateError"></label>
-          <label>From time <input id="driveImportFromTime" type="time" aria-describedby="driveImportDateError" disabled></label>
+          <label>From time <input id="driveImportFromTime" type="text" placeholder="HH:MM" autocomplete="off" spellcheck="false" aria-describedby="driveImportDateHelp driveImportDateError" disabled></label>
         </div>
         <div class="drive-import-date-bound">
           <label>To date <input id="driveImportTo" type="date" max="9999-12-31" aria-describedby="driveImportDateError"></label>
-          <label>To time <input id="driveImportToTime" type="time" aria-describedby="driveImportDateError" disabled></label>
+          <label>To time <input id="driveImportToTime" type="text" placeholder="HH:MM" autocomplete="off" spellcheck="false" aria-describedby="driveImportDateHelp driveImportDateError" disabled></label>
         </div>
       </div>
-      <p id="driveImportDateHelp" class="drive-import-help">Both dates default to today. Clear both dates for all dates. Blank times include the whole day at that boundary. The filter uses your device’s time zone and applies to the inserted text. The ZIP includes all files.</p>
+      <p id="driveImportDateHelp" class="drive-import-help">Both dates default to today. Clear both dates for all dates. Enter 24-hour times, e.g. 14:30. Blank times include the whole day at that boundary. The filter uses your device’s time zone and applies to the inserted text. The ZIP includes all files.</p>
       <p id="driveImportDateError" class="drive-import-date-error" role="status" hidden></p>
     </fieldset>
     <p id="driveImportHelp" class="drive-import-help">Inserting COMPLETE.txt replaces the current transcript.</p>
@@ -316,7 +316,7 @@
         </select></label>
         <button id="secondaryAddRange" type="button">+ Add range</button>
       </div>
-      <p class="secondary-crop-help">Ranges can span files in recording order. Time within selection starts at 00:00 and joins the file audio end to end.</p>
+      <p id="secondaryClockHelp" class="secondary-crop-help">Use 24-hour recording times, e.g. 14:30:00. Ranges can span files in recording order. Time within selection starts at 00:00 and joins the file audio end to end.</p>
       <div id="secondaryCropRows"></div>
       <p id="secondaryCropSelection" class="secondary-crop-help" role="status"></p>
       <ul id="secondaryCropPreview" class="secondary-crop-preview" aria-label="Audio selected by file"></ul>
@@ -325,9 +325,9 @@
         <div class="secondary-range-row">
           <div class="secondary-crop-fields" data-clock-fields>
             <div class="secondary-crop-bound"><label>From date<input type="date" data-crop="fromDate"></label>
-              <label>From time<input type="time" step="1" data-crop="fromTime"></label></div>
+              <label>From time<input type="text" placeholder="HH:MM:SS" autocomplete="off" spellcheck="false" data-crop="fromTime" aria-describedby="secondaryClockHelp"></label></div>
             <div class="secondary-crop-bound"><label>To date<input type="date" data-crop="toDate"></label>
-              <label>To time<input type="time" step="1" data-crop="toTime"></label></div>
+              <label>To time<input type="text" placeholder="HH:MM:SS" autocomplete="off" spellcheck="false" data-crop="toTime" aria-describedby="secondaryClockHelp"></label></div>
           </div>
           <div class="secondary-crop-fields" data-elapsed-fields hidden>
             <label>From<input type="text" data-crop="fromElapsed" placeholder="HH:MM:SS"></label>

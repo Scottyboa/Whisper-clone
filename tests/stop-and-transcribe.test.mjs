@@ -521,6 +521,9 @@ test('Drive import enables optional times for the chosen dates and rejects a rev
   from.value='2026-12-09';from.listeners.get('input')();
   assert.equal(fromTime.disabled,false);assert.equal(toTime.disabled,true);
   to.value=from.value;to.listeners.get('input')();assert.equal(toTime.disabled,false);
+  fromTime.value='2:00 PM';fromTime.listeners.get('input')();
+  assert.equal(apply.disabled,true);
+  assert.match(h.el('driveImportDateError').textContent,/24-hour HH:MM/);
   fromTime.value='14:00';toTime.value='13:59';toTime.listeners.get('input')();
   assert.equal(apply.disabled,true);
   apply.listeners.get('click')();assert.equal(h.importCalls.length,0);
